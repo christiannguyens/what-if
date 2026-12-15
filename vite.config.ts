@@ -11,6 +11,9 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), tailwindcss(), aiDevProxy(env)],
     build: {
+      // Fonts are always separate files: the Content-Security-Policy (vercel.json)
+      // allows fonts only from this origin, not inlined data: URIs.
+      assetsInlineLimit: (file: string) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
       rolldownOptions: {
         output: {
           // Long-lived vendor chunks that change far less often than app code.

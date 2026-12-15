@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { aiProviderLabel, checkAiAvailability, type AiAvailability } from "../services/ai/scenarioService";
 import { useAuth } from "./AuthProvider";
 
@@ -9,7 +9,26 @@ export function aiLabelOf(status: AiStatus): string {
   return status.state === "ready" && status.available ? aiProviderLabel(status.provider) : "AI";
 }
 
-export function useAiStatus(): { status: AiStatus; refresh: () => void } {
+interface AiStatusApi {
+  status: AiStatus;
+  refresh: () => void;
+}
+
+const AiStatusContext = createContext<AiStatusApi | null>(null);
+
+/** One AI status for the whole app, so "Recheck" in Settings also updates the sidebar and the wizard. */
+export function AiStatusProvider({ children }: { children: ReactNode }) {
+  const api = useAiStatusState();
+  return createElement(AiStatusContext.Provider, { value: api }, children);
+}
+
+export function useAiStatus(): AiStatusApi {
+  const ctx = useContext(AiStatusContext);
+  if (!ctx) throw new Error("useAiStatus must be used inside AiStatusProvider");
+  return ctx;
+}
+
+function useAiStatusState(): AiStatusApi {
   const [status, setStatus] = useState<AiStatus>({ state: "checking" });
 
   const run = useCallback((force: boolean) => {
@@ -35,5 +54,6 @@ export function useAiStatus(): { status: AiStatus; refresh: () => void } {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
-  return { status, refresh: () => run(true) };
+  const refresh = useCallback(() => run(true), [run]);
+  return useMemo(() => ({ status, refresh }), [status, refresh]);
 }

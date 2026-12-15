@@ -31,7 +31,6 @@ import {
   markSamplesSeeded,
 } from "../services/storage/localRepository";
 import { SupabaseSimulationRepository } from "../services/storage/supabaseRepository";
-import { supabase } from "../services/supabase";
 import { buildSampleSimulations } from "../data/samples";
 import { uid, nowIso } from "../lib/id";
 import { useAuth } from "./AuthProvider";
@@ -89,13 +88,13 @@ function messageOf(e: unknown, fallback: string): string {
 }
 
 export function SimulationsProvider({ children }: { children: ReactNode }) {
-  const { user, ready: authReady } = useAuth();
+  const { user, ready: authReady, client } = useAuth();
   const userId = user?.id ?? null;
   // Keyed on the user id, not the user object: token refreshes replace the
   // object hourly and must not reload everything while saves are pending.
   const repo: SimulationRepository = useMemo(
-    () => (supabase && userId ? new SupabaseSimulationRepository(supabase, userId) : new LocalSimulationRepository()),
-    [userId],
+    () => (client && userId ? new SupabaseSimulationRepository(client, userId) : new LocalSimulationRepository()),
+    [client, userId],
   );
 
   const [status, setStatus] = useState<SimulationsState["status"]>("loading");

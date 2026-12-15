@@ -8,6 +8,7 @@ import { aiLabelOf, useAiStatus } from "../state/useAiStatus";
 import { cn } from "../lib/cn";
 import { scenarioLetter } from "../engine/defaults";
 import { SaveProblems } from "../components/SaveProblems";
+import { RouteErrorBoundary } from "../components/RouteErrorBoundary";
 
 const NAV = [
   { to: "/app", label: "Simulations", icon: LayoutGrid, end: true },
@@ -151,7 +152,9 @@ export function AppShell() {
       <main className="lg:pl-60">
         <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <SaveProblems />
-          <Outlet />
+          <RouteErrorBoundary resetKey={location.pathname}>
+            <Outlet />
+          </RouteErrorBoundary>
         </div>
       </main>
     </div>

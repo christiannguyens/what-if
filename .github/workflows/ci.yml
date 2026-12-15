@@ -19,8 +19,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -31,6 +31,23 @@ jobs:
       - run: npm run build
       - name: No secrets in the browser bundle or functions
         run: npm run check:secrets
+      - name: Edge Function pins the same package versions as the Node build
+        run: npm run check:deno-deps
+      - name: No known high-severity vulnerabilities in runtime dependencies
+        run: npm audit --audit-level=high --omit=dev
+
+  edge-function:
+    name: Edge Function type-check (Deno)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+      - name: deno check
+        working-directory: supabase/functions/generate-scenarios
+        run: deno check index.ts
 
   analytics:
     name: Analytics service tests
@@ -40,14 +57,16 @@ jobs:
       run:
         working-directory: analytics
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
           cache: pip
           cache-dependency-path: analytics/requirements.lock
       - run: pip install -r requirements.lock
       - run: python -m pytest -q
+      - name: No known vulnerabilities in pinned Python dependencies
+        run: pip install pip-audit && pip-audit -r requirements.lock
 
   e2e:
     name: Browser end-to-end tests
@@ -57,12 +76,12 @@ jobs:
     # No AI credentials are provided. The tests use the offline template
     # engine and intercept the AI endpoint, so they never call a model.
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
           cache: pip
@@ -130,7 +149,7 @@ jobs:
         run: mkdir -p e2e/artifacts && cp "$RUNNER_TEMP"/*.log e2e/artifacts/ 2>/dev/null || true
       - name: Upload screenshots and logs
         if: ${{ always() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: e2e-artifacts
           path: e2e/artifacts/

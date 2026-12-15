@@ -347,12 +347,8 @@ Any of these can turn usage into charges.
    - Keys exist only in Vercel's and Render's environment settings and in your local `.env`, which is git-ignored.
    - CI runs `npm run check:secrets` on every build. It fails on key-shaped strings, on any secret variable's value, and on server-only variable names found in the browser bundle.
    - The git history was checked and contains no keys.
-7. **Known product issues** are listed in `PRODUCT_AUDIT.md`. The most relevant before sharing:
-   - The offline template ranks its own generic scenarios above your real options until you rate them (M1).
-   - "Too close to call" appears almost always (M2).
-   - Analytics can label a no-signal model "Beats baseline" (A2, A3).
-
-   These are wording and analysis problems, not security issues, but friends will see them.
+7. **Content-Security-Policy.** `vercel.json` sends a strict policy: scripts, styles, fonts and images only from the app itself (fonts are bundled, so nothing loads from Google Fonts), and network requests only to the app, `*.onrender.com` (analytics) and `*.supabase.co` (sign-in and sync). If you move the analytics service or the AI endpoint to another domain, add it to `connect-src` in `vercel.json`, or the browser will block those requests.
+8. **Known product issues** are listed in `PRODUCT_AUDIT.md`, with the status of each fix (see its "Fix status" section).
 
 ---
 
