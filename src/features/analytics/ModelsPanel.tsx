@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Term } from "../../components/ui/Term";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, Trash2, XCircle } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { analytics, AnalyticsError, METRIC_LABELS, type BaselineComparison, type DatasetSummary, type EvaluateResponse, type MetricDict, type ModelRecord, type PredictResponse } from "../../services/analytics/analyticsClient";
@@ -382,7 +383,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
               </div>
               {p.lower_80 != null && (
                 <dl className="grid grid-cols-2 gap-2 text-xs">
-                  <dt className="text-muted" title="Covers the true value 80% of the time on average, not for every case">80% interval (avg.)</dt>
+                  <dt className="text-muted"><Term id="predictionInterval">80% interval (avg.)</Term></dt>
                   <dd className="num text-right">{fmtMetric(p.lower_80)} – {fmtMetric(p.upper_80)}</dd>
                   <dt className="text-muted" title="Covers the true value 95% of the time on average, not for every case">95% interval (avg.)</dt>
                   <dd className="num text-right">{fmtMetric(p.lower_95)} – {fmtMetric(p.upper_95)}</dd>

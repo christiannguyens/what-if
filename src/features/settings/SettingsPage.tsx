@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Cloud, Database, HardDrive, LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { Cloud, Database, Download, HardDrive, LogOut, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { downloadText, exportJson } from "../../services/exportImport";
+import { ImportButton } from "../../components/ImportButton";
 import { useAuth } from "../../state/AuthProvider";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { useAiStatus } from "../../state/useAiStatus";
@@ -128,7 +130,18 @@ export default function SettingsPage() {
           <p className="num mt-1 text-xs text-subtle">Base URL: {analyticsBaseUrl() ?? "not configured (set VITE_ANALYTICS_URL)"}</p>
         </Panel>
 
-        <Panel title="Data">
+        <Panel title="Data" description="Back up or move simulations between browsers and accounts with a JSON file.">
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              icon={<Download className="size-3.5" />}
+              disabled={sims.simulations.length === 0}
+              onClick={() => downloadText(`whatif-backup-${new Date().toISOString().slice(0, 10)}.json`, exportJson(sims.simulations), "application/json")}
+            >
+              Export all ({sims.simulations.length})
+            </Button>
+            <ImportButton size="sm" />
+          </div>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"

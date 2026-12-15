@@ -12,5 +12,19 @@ export interface WorkspaceProps {
   aiAvailable: boolean;
   /** Provider name for labels, e.g. "Gemini" or "Claude". */
   aiLabel: string;
-  goTo: (tab: "overview" | "scenarios" | "scoring" | "visualize" | "simulate" | "sensitivity" | "inputs") => void;
+  /** Switch tab. "visualize", "simulate" and "sensitivity" are older names, mapped to their new places. */
+  goTo: (tab: WorkspaceTab | LegacyTab) => void;
+  /** Sub-view within the current tab (e.g. "compare", "drivers"), kept in the URL. */
+  view: string | null;
+  setView: (view: string | null) => void;
 }
+
+export type WorkspaceTab = "overview" | "scenarios" | "scoring" | "uncertainty" | "inputs";
+export type LegacyTab = "visualize" | "simulate" | "sensitivity";
+
+/** Where links to the old seven-tab layout now land. */
+export const LEGACY_TABS: Record<LegacyTab, { tab: WorkspaceTab; view: string }> = {
+  visualize: { tab: "scenarios", view: "compare" },
+  simulate: { tab: "uncertainty", view: "simulation" },
+  sensitivity: { tab: "uncertainty", view: "drivers" },
+};

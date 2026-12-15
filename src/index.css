@@ -219,3 +219,49 @@
     height: 18px;
   }
 }
+
+/*
+ * Printing ("Print or save as PDF"): only the simulation itself, on white.
+ * Navigation, the tab bar, banners, toasts and buttons are left out.
+ */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  :root {
+    --color-bg: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-2: #f4f6f8;
+    --color-elevated: #ffffff;
+    --color-line: #d5dbe1;
+    --color-line-strong: #b9c2cb;
+    --color-fg: #111820;
+    --color-muted: #3d4954;
+    --color-subtle: #5d6975;
+  }
+  html,
+  body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+  aside,
+  header.sticky,
+  [role="tablist"],
+  [aria-live],
+  button,
+  details > summary {
+    display: none !important;
+  }
+  main {
+    padding-left: 0 !important;
+  }
+  .animate-rise,
+  .animate-fade-in {
+    animation: none !important;
+  }
+  section,
+  .rounded-lg,
+  .rounded-md {
+    break-inside: avoid;
+  }
+}

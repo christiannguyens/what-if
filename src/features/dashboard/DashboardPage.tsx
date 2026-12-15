@@ -12,6 +12,7 @@ import { scenarioLetter } from "../../engine/defaults";
 import { relativeTime } from "../../lib/format";
 import type { Simulation } from "../../types/domain";
 import { cn } from "../../lib/cn";
+import { ImportButton } from "../../components/ImportButton";
 
 const ONBOARDING_KEY = "whatif.onboarding.dismissed";
 type SortKey = "updated" | "created" | "title";
@@ -75,9 +76,12 @@ export function DashboardPage() {
             {status === "ready" ? `${simulations.length} decision${simulations.length === 1 ? "" : "s"} modeled` : "Your decisions, modeled as scenarios."}
           </p>
         </div>
-        <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("/app/new")}>
-          New simulation
-        </Button>
+        <div className="flex items-center gap-2">
+          <ImportButton />
+          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("/app/new")}>
+            New simulation
+          </Button>
+        </div>
       </div>
 
       {status === "ready" && storageIssues.invalid + storageIssues.newer > 0 && (

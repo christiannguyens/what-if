@@ -26,7 +26,8 @@ export function defaultCriteria(): Criterion[] {
 export function emptyDecisionInput(): DecisionInput {
   return {
     title: "",
-    category: "Career",
+    // A neutral default: guessing "Career" mislabels most decisions.
+    category: "Other",
     situation: "",
     options: [
       { id: uid(), label: "", description: "" },

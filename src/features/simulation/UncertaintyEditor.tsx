@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Term } from "../../components/ui/Term";
 import { RotateCcw } from "lucide-react";
 import type { Distribution, DistributionKind, DistributionOverride } from "../../types/domain";
 import type { UncertainVariable, VariableKind } from "../../engine/montecarlo/variables";
@@ -124,6 +125,9 @@ export function UncertaintyEditor({
             { value: "all", label: "All" },
           ]}
         />
+        <p className="text-xs text-muted">
+          Shapes: <Term id="triangular">triangular</Term>, <Term id="uniform">uniform</Term>, <Term id="normal">normal</Term> or a fixed value.
+        </p>
         {overriddenCount > 0 && (
           <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-fg">
             <RotateCcw className="size-3" /> Reset {overriddenCount} override{overriddenCount === 1 ? "" : "s"}

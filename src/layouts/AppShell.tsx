@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { Cloud, HardDrive, LayoutGrid, LineChart, Menu as MenuIcon, Plus, Settings, X } from "lucide-react";
+import { BookOpen, Cloud, HardDrive, LayoutGrid, LineChart, Menu as MenuIcon, Plus, Settings, X } from "lucide-react";
 import { Wordmark } from "../components/Logo";
 import { useSimulations } from "../state/SimulationsProvider";
 import { useAuth } from "../state/AuthProvider";
@@ -12,6 +12,7 @@ import { SaveProblems } from "../components/SaveProblems";
 const NAV = [
   { to: "/app", label: "Simulations", icon: LayoutGrid, end: true },
   { to: "/app/analytics", label: "Predictive analytics", icon: LineChart, end: false },
+  { to: "/app/glossary", label: "Glossary", icon: BookOpen, end: false },
   { to: "/app/settings", label: "Settings", icon: Settings, end: false },
 ];
 

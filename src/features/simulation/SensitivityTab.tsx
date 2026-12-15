@@ -11,6 +11,7 @@ import { Panel } from "../../components/ui/Display";
 import { Select } from "../../components/ui/Form";
 import { AXIS, ChartCard, ChartTooltip, DataTable, Legend, scenarioColor } from "../../components/charts/common";
 import { ImportanceBars, TornadoChart } from "../../components/charts/MonteCarloCharts";
+import { Term } from "../../components/ui/Term";
 
 export function SensitivityTab({ sim, goTo }: WorkspaceProps) {
   const deferred = useDeferredValue(sim);
@@ -68,13 +69,13 @@ export function SensitivityTab({ sim, goTo }: WorkspaceProps) {
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartCard
           title="Variable importance"
-          description="Share of outcome variation associated with each input, from rank correlation across all trials. ▲ = outcome rises with the input."
+          description={<>Share of outcome variation associated with each input (<Term id="rho2">ρ²</Term>), from <Term id="rho">rank correlation</Term> across all trials. ▲ = outcome rises with the input.</>}
           chart={report.importance.length ? <ImportanceBars entries={report.importance} /> : <p className="text-[13px] text-subtle">No variable has a measurable effect.</p>}
           table={<DataTable head={["Variable", "Spearman ρ", "ρ² (share of variation, approx.)"]} rows={report.importance.map((e) => [e.variable.label, e.rho.toFixed(2), `${Math.round(e.share * 100)}%`])} />}
           footer={`Each ρ² is the share of variation linked to that input alone; together the listed inputs cover about ${Math.round(report.explained * 100)}%. Correlations smaller than ${report.noiseFloor.toFixed(3)} (sampling noise at this trial count) are hidden. Rank correlation captures monotonic effects of independently drawn inputs. It is a screening measure, not a causal estimate.`}
         />
         <ChartCard
-          title="Tornado: one-at-a-time swings"
+          title={<><Term id="tornado">Tornado</Term>: one-at-a-time swings</>}
           description="Each input moved from its 10th to 90th percentile while everything else stays at its median."
           chart={report.tornado.length ? <TornadoChart entries={report.tornado} base={report.base} /> : <p className="text-[13px] text-subtle">Nothing to show.</p>}
           table={<DataTable head={["Variable", "At P10", "At P90", "Swing"]} rows={report.tornado.map((e) => [e.variable.label, e.atLow.toFixed(2), e.atHigh.toFixed(2), e.swing.toFixed(2)])} />}

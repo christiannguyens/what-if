@@ -17,7 +17,7 @@ const WIDTHS = [
   ["tablet", 768, 1024],
   ["desktop", 1440, 900],
 ];
-const TABS = ["overview", "scenarios", "scoring", "visualize", "simulate", "sensitivity", "inputs"];
+const TABS = ["overview", "scenarios", "scenarios&view=compare", "scoring", "uncertainty", "uncertainty&view=drivers", "inputs"];
 
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -56,13 +56,14 @@ for (const [label, width, height] of WIDTHS) {
   if (ids[0]) {
     for (const tab of TABS) {
       await page.goto(`${BASE}/app/sim/${ids[0]}?tab=${tab}`, { waitUntil: "networkidle" });
-      await page.waitForTimeout(tab === "simulate" || tab === "sensitivity" ? 1500 : 300);
-      await shot(`sim-${tab}`);
+      await page.waitForTimeout(tab.startsWith("uncertainty") ? 1500 : 300);
+      await shot(`sim-${tab.replace("&view=", "-")}`);
     }
   }
   for (const [name, path] of [
     ["new", "/app/new"],
     ["analytics", "/app/analytics"],
+    ["glossary", "/app/glossary"],
     ["settings", "/app/settings"],
     ["notfound", "/app/does-not-exist"],
   ]) {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Term } from "../../components/ui/Term";
 import { FlaskConical } from "lucide-react";
 import { ALGORITHMS, analytics, AnalyticsError, type DatasetSummary, type ModelRecord, type Task } from "../../services/analytics/analyticsClient";
 import { Button } from "../../components/ui/Button";
@@ -251,7 +252,7 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
           <li>Data is split into train, validation and test sets. With a time column the split is chronological, with no shuffling.</li>
           <li>Preprocessing is fit on training rows only, so test data never leaks into the model.</li>
           <li>Settings are chosen on validation. The test set is scored once.</li>
-          <li>Metrics are reported next to a naive baseline (mean, class frequencies or last value). A bootstrap interval says whether the model is better, worse, or indistinguishable.</li>
+          <li>Metrics are reported next to a naive <Term id="baseline">baseline</Term> (mean, class frequencies or last value). A <Term id="bootstrap">bootstrap interval</Term> says whether the model is better, worse, or indistinguishable.</li>
           <li>Repeated rows are kept together in one split, so the test set never contains a copy of a training row.</li>
           <li>Each training run of the same name and task creates a new version.</li>
         </ol>

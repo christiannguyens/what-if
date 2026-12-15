@@ -2,6 +2,7 @@
  * Charts for the deterministic weighted scores.
  */
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from "recharts";
+import { Term } from "../ui/Term";
 import type { Criterion, Scenario } from "../../types/domain";
 import type { ScoreReport } from "../../engine/scoring";
 import { ChartTooltip, DataTable, HoverTip, ScenarioChip, scenarioColor } from "./common";
@@ -24,7 +25,7 @@ export function ScoreRanking({ report, scenarios }: { report: ScoreReport; scena
                     <div className="grid grid-cols-1 gap-0.5">
                       <span className="font-medium">{sc?.name}</span>
                       <span className="text-muted">Score <span className="num text-fg">{s.total.toFixed(1)}</span> / 100</span>
-                      <span className="text-muted">Likely range (P10–P90) <span className="num text-fg">{s.low.toFixed(0)}–{s.high.toFixed(0)}</span></span>
+                      <span className="text-muted">Likely range (<Term id="percentile">P10–P90</Term>) <span className="num text-fg">{s.low.toFixed(0)}–{s.high.toFixed(0)}</span></span>
                       <span className="text-muted">Rated coverage <span className="num text-fg">{Math.round(s.coverage * 100)}%</span></span>
                     </div>
                   }

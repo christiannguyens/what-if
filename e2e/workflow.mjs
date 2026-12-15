@@ -150,7 +150,7 @@ await step("an opt-in cost criterion is calculated from estimates", async () => 
 });
 
 await step("Monte Carlo runs and a new seed changes the run", async () => {
-  await page.goto(simUrl + "?tab=simulate", { waitUntil: "networkidle" });
+  await page.goto(simUrl + "?tab=uncertainty", { waitUntil: "networkidle" });
   await page.getByText(/5,000 trials/).first().waitFor();
   const seed = page.getByLabel("Random seed");
   const before = await seed.inputValue();
@@ -159,10 +159,13 @@ await step("Monte Carlo runs and a new seed changes the run", async () => {
   expect((await seed.inputValue()) !== before, "seed unchanged");
 });
 
-await step("sensitivity tab explains the most influential input", async () => {
-  await page.goto(simUrl + "?tab=sensitivity", { waitUntil: "networkidle" });
+await step("'What drives it' explains the most influential input (old ?tab=sensitivity links still land there)", async () => {
+  await page.goto(simUrl + "?tab=uncertainty", { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "What drives it" }).click();
   await page.getByText("Variable importance").waitFor();
   await page.getByText(/most influential input/).waitFor();
+  await page.goto(simUrl + "?tab=sensitivity", { waitUntil: "networkidle" });
+  await page.getByText("Variable importance").waitFor();
 });
 
 await step("duplicate then delete from the simulation menu", async () => {

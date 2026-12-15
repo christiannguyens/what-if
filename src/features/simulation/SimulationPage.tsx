@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, History, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, Download, FileSpreadsheet, History, Loader2, MoreHorizontal, Printer, RefreshCw, Trash2 } from "lucide-react";
+import { downloadText, exportJson, scoresCsv, slugify } from "../../services/exportImport";
 import type { Simulation } from "../../types/domain";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { useToast } from "../../components/ui/Toast";
@@ -17,22 +18,18 @@ import { relativeTime } from "../../lib/format";
 import { OverviewTab } from "./OverviewTab";
 import { ScenariosTab } from "./ScenariosTab";
 import { ScoringTab } from "./ScoringTab";
-import { VisualizeTab } from "./VisualizeTab";
-import { MonteCarloTab } from "./MonteCarloTab";
-import { SensitivityTab } from "./SensitivityTab";
+import { UncertaintyTab } from "./UncertaintyTab";
 import { InputsTab } from "./InputsTab";
-import type { WorkspaceProps } from "./types";
+import { LEGACY_TABS, type LegacyTab, type WorkspaceProps, type WorkspaceTab } from "./types";
 
-const TABS = [
+const TABS: Array<{ key: WorkspaceTab; label: string }> = [
   { key: "overview", label: "Overview" },
   { key: "scenarios", label: "Scenarios" },
   { key: "scoring", label: "Scoring" },
-  { key: "visualize", label: "Visualize" },
-  { key: "simulate", label: "Monte Carlo" },
-  { key: "sensitivity", label: "Sensitivity" },
+  { key: "uncertainty", label: "Uncertainty" },
   { key: "inputs", label: "Inputs" },
-] as const;
-type TabKey = (typeof TABS)[number]["key"];
+];
+type TabKey = WorkspaceTab;
 
 export default function SimulationPage() {
   const { id } = useParams<{ id: string }>();
@@ -41,7 +38,10 @@ export default function SimulationPage() {
   const toast = useToast();
   const { status: ai } = useAiStatus();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.find((t) => t.key === params.get("tab"))?.key ?? "overview") as TabKey;
+  const rawTab = params.get("tab");
+  const legacy = rawTab && rawTab in LEGACY_TABS ? LEGACY_TABS[rawTab as LegacyTab] : null;
+  const tab: TabKey = legacy?.tab ?? TABS.find((t) => t.key === rawTab)?.key ?? "overview";
+  const view = params.get("view") ?? legacy?.view ?? null;
   const sim = id ? get(id) : undefined;
 
   const [busy, setBusy] = useState<"all" | string | null>(null);
@@ -74,7 +74,17 @@ export default function SimulationPage() {
   }
 
   const mutate = (fn: (s: Simulation) => Simulation) => update(sim.id, fn);
-  const setTab = (t: TabKey) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
+  const setTab = (t: TabKey, v: string | null = null) => {
+    const next: Record<string, string> = {};
+    if (t !== "overview") next.tab = t;
+    if (v) next.view = v;
+    setParams(next, { replace: true });
+  };
+  const goTo = (t: WorkspaceTab | LegacyTab) => {
+    const target = t in LEGACY_TABS ? LEGACY_TABS[t as LegacyTab] : { tab: t as WorkspaceTab, view: null };
+    setTab(target.tab, target.view);
+  };
+  const setView = (v: string | null) => setTab(tab, v);
 
   const regenerateAll = async (useAi: boolean) => {
     setConfirmRegen(false);
@@ -140,7 +150,7 @@ export default function SimulationPage() {
     navigate("/app");
   };
 
-  const props: WorkspaceProps = { sim, report, mutate, regenerateOne, busy, aiAvailable, aiLabel, goTo: setTab };
+  const props: WorkspaceProps = { sim, report, mutate, regenerateOne, busy, aiAvailable, aiLabel, goTo, view, setView };
   const engine = sim.generation?.engine;
   const warnings = sim.generation?.warnings ?? [];
 
@@ -204,6 +214,9 @@ export default function SimulationPage() {
             trigger={<MoreHorizontal className="size-4" />}
             items={[
               { label: "Duplicate", icon: <Copy />, onSelect: () => void onDuplicate() },
+              { label: "Export as JSON", icon: <Download />, onSelect: () => downloadText(`whatif-${slugify(sim.title)}.json`, exportJson([sim]), "application/json") },
+              { label: "Export scores (CSV)", icon: <FileSpreadsheet />, onSelect: () => downloadText(`whatif-${slugify(sim.title)}-scores.csv`, scoresCsv(sim, report), "text/csv") },
+              { label: "Print or save as PDF", icon: <Printer />, onSelect: () => window.print() },
               ...(sim.history?.length
                 ? [{ label: `Earlier versions (${sim.history.length})`, icon: <History />, onSelect: () => setShowHistory(true) }]
                 : []),
@@ -270,9 +283,7 @@ export default function SimulationPage() {
           {tab === "overview" && <OverviewTab {...props} />}
           {tab === "scenarios" && <ScenariosTab {...props} />}
           {tab === "scoring" && <ScoringTab {...props} />}
-          {tab === "visualize" && <VisualizeTab {...props} />}
-          {tab === "simulate" && <MonteCarloTab {...props} />}
-          {tab === "sensitivity" && <SensitivityTab {...props} />}
+          {tab === "uncertainty" && <UncertaintyTab {...props} />}
           {tab === "inputs" && <InputsTab {...props} />}
         </div>
       </div>

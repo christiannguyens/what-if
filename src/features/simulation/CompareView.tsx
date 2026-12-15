@@ -1,11 +1,12 @@
 import type { WorkspaceProps } from "./types";
 import { ChartCard, DataTable, Legend } from "../../components/charts/common";
-import { CriteriaRadar, PriorityBreakdown, RatingDotPlot } from "../../components/charts/ScoreCharts";
+import { RatingDotPlot } from "../../components/charts/ScoreCharts";
 import { CostTable, RangeChart, RiskMatrix, RiskTable, TimelineChart, TimelineTable, costFormatter } from "../../components/charts/ScenarioCharts";
 import { formatMonths } from "../../lib/format";
 import { scenariosForDisplay } from "../../engine/scoring";
 
-export function VisualizeTab({ sim, report }: WorkspaceProps) {
+/** All scenarios side by side: the cross-scenario charts (radar and priority shares live in Overview and Scoring). */
+export function CompareView({ sim, report }: Pick<WorkspaceProps, "sim" | "report">) {
   const currencies = new Set(sim.scenarios.map((s) => s.cost.currency));
   const currency = sim.scenarios[0]?.cost.currency ?? sim.input.constraints.currency;
   const rated = scenariosForDisplay(sim.scenarios, report);
@@ -18,24 +19,17 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
         <span className="text-xs text-subtle">Hover or focus any mark for details. Each card has a table view.</span>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <ChartCard
-          title="Tradeoffs by criterion"
-          description="Each dot is a scenario's rating. Wide gaps on heavily weighted criteria drive the result."
-          chart={<RatingDotPlot scenarios={rated} criteria={sim.input.criteria} report={report} />}
-          table={
-            <DataTable
-              head={["Criterion", ...sim.scenarios.map((s) => s.name)]}
-              rows={sim.input.criteria.map((c) => [c.name, ...rated.map((s) => s.ratings.find((r) => r.criterionId === c.id)?.value ?? "—")])}
-            />
-          }
-        />
-        <ChartCard
-          title="Rating profile"
-          description="The overall shape of each scenario across criteria."
-          chart={<CriteriaRadar scenarios={rated} criteria={sim.input.criteria} height={300} />}
-        />
-      </div>
+      <ChartCard
+        title="Tradeoffs by criterion"
+        description="Each dot is a scenario's rating. Wide gaps on heavily weighted criteria drive the result."
+        chart={<RatingDotPlot scenarios={rated} criteria={sim.input.criteria} report={report} />}
+        table={
+          <DataTable
+            head={["Criterion", ...sim.scenarios.map((s) => s.name)]}
+            rows={sim.input.criteria.map((c) => [c.name, ...rated.map((s) => s.ratings.find((r) => r.criterionId === c.id)?.value ?? "—")])}
+          />
+        }
+      />
 
       <ChartCard
         title="Timeline comparison"
@@ -59,20 +53,12 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <ChartCard
-          title="Risk matrix"
-          description="Each marker is one risk, placed by likelihood and impact."
-          chart={<RiskMatrix scenarios={sim.scenarios} />}
-          table={<RiskTable scenarios={sim.scenarios} />}
-        />
-        <ChartCard
-          title="Priority breakdown"
-          description="Normalized share of importance used in scoring."
-          chart={<PriorityBreakdown report={report} />}
-          table={<DataTable head={["Criterion", "Importance", "Share"]} rows={report.shares.map((s) => [s.name, s.weight, `${Math.round(s.share * 100)}%`])} />}
-        />
-      </div>
+      <ChartCard
+        title="Risk matrix"
+        description="Each marker is one risk, placed by likelihood and impact."
+        chart={<RiskMatrix scenarios={sim.scenarios} />}
+        table={<RiskTable scenarios={sim.scenarios} />}
+      />
     </div>
   );
 }

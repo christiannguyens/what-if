@@ -11,37 +11,57 @@ import { ScenarioChip, scenarioColor } from "../../components/charts/common";
 import { formatMoneyRange, formatMonthRange } from "../../lib/format";
 import { uid } from "../../lib/id";
 import { cn } from "../../lib/cn";
+import { CompareView } from "./CompareView";
 
 export function ScenariosTab(props: WorkspaceProps) {
-  const { sim } = props;
+  const { sim, view, setView } = props;
   const [selected, setSelected] = useState(sim.scenarios[0]?.id ?? "");
   const scenario = sim.scenarios.find((s) => s.id === selected) ?? sim.scenarios[0];
   if (!scenario) return null;
+  const comparing = view === "compare";
 
   return (
     <div className="grid grid-cols-1 gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Scenario" className="flex flex-wrap gap-2">
-          {sim.scenarios.map((s) => (
-            <button
-              key={s.id}
-              role="tab"
-              type="button"
-              aria-selected={s.id === scenario.id}
-              onClick={() => setSelected(s.id)}
-              className={cn(
-                "flex max-w-xs items-center gap-2 rounded-md border px-3 py-2 text-left text-[13px] transition-colors",
-                s.id === scenario.id ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg",
-              )}
-              style={s.id === scenario.id ? { boxShadow: `inset 0 -2px 0 ${scenarioColor(s.slot)}` } : undefined}
-            >
-              <ScenarioChip slot={s.slot} name={s.name} />
-            </button>
-          ))}
+          {sim.scenarios.map((s) => {
+            const active = !comparing && s.id === scenario.id;
+            return (
+              <button
+                key={s.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => {
+                  setSelected(s.id);
+                  setView(null);
+                }}
+                className={cn(
+                  "flex max-w-xs items-center gap-2 rounded-md border px-3 py-2 text-left text-[13px] transition-colors",
+                  active ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg",
+                )}
+                style={active ? { boxShadow: `inset 0 -2px 0 ${scenarioColor(s.slot)}` } : undefined}
+              >
+                <ScenarioChip slot={s.slot} name={s.name} />
+              </button>
+            );
+          })}
+          <button
+            role="tab"
+            type="button"
+            aria-selected={comparing}
+            onClick={() => setView("compare")}
+            className={cn(
+              "rounded-md border px-3 py-2 text-[13px] transition-colors",
+              comparing ? "border-line-strong bg-surface-2 text-fg" : "border-line text-muted hover:text-fg",
+            )}
+          >
+            Compare all
+          </button>
         </div>
         <ProvenanceLegend sources={["user", "ai", "template", "verified"]} />
       </div>
-      <ScenarioDetail key={scenario.id} scenario={scenario} {...props} />
+      {comparing ? <CompareView sim={sim} report={props.report} /> : <ScenarioDetail key={scenario.id} scenario={scenario} {...props} />}
     </div>
   );
 }

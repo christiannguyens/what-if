@@ -160,20 +160,21 @@ export function CriteriaEditor({
                   </span>
                 </p>
               ) : !compact && (
-                <input
+                <textarea
                   aria-label={`${c.name || "Criterion"} meaning`}
                   value={c.description}
                   maxLength={200}
+                  rows={2}
                   onChange={(e) => set(c.id, { description: e.target.value })}
                   placeholder="Higher = …"
-                  className="mt-1 w-full bg-transparent px-2.5 text-xs text-subtle placeholder:text-subtle/60 focus:text-muted focus:outline-none"
+                  className="mt-1 w-full resize-none bg-transparent px-2.5 text-xs leading-snug text-subtle placeholder:text-subtle/60 focus:text-muted focus:outline-none"
                 />
               )}
             </div>
             <Slider label={`Importance of ${c.name || "criterion"}`} value={c.weight} onChange={(v) => set(c.id, { weight: v })} />
-            <div className="flex items-baseline justify-end gap-2 text-right">
-              <span className="num text-[13px] text-fg">{c.weight}</span>
-              <span className="num w-10 text-xs text-subtle" title="Share of total importance">{Math.round(share * 100)}%</span>
+            <div className="text-right" title={`Importance ${c.weight} of 100`}>
+              <span className="num text-[13px] text-fg">{Math.round(share * 100)}%</span>
+              <span className="block text-[10px] text-subtle">of total</span>
             </div>
             <IconButton label={`Remove ${c.name || "criterion"}`} tone="danger" onClick={() => onChange(criteria.filter((x) => x.id !== c.id))} disabled={criteria.length <= 1}>
               <Trash2 className="size-4" />

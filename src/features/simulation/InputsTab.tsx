@@ -116,8 +116,8 @@ export function InputsTab({ sim, mutate, aiAvailable, aiLabel }: WorkspaceProps)
       )}
 
       <Callout tone="info">
-        <span className="inline-flex items-center gap-1.5">
-          <RefreshCw className="size-3.5" aria-hidden />
+        <span>
+          <RefreshCw className="mr-1.5 inline size-3.5 align-[-2px]" aria-hidden />
           Changing options or the situation doesn't rewrite existing scenarios. Use <strong className="text-fg">Regenerate all</strong> afterwards{aiAvailable ? ` to have ${aiLabel} rebuild them` : ""}. New criteria start unrated.
         </span>
       </Callout>

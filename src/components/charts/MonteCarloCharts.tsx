@@ -124,7 +124,7 @@ export function WinProbabilityBar({ scenarios }: { scenarios: ScenarioOutcome[] 
       <div className="flex h-8 w-full gap-[2px] overflow-hidden rounded-[4px]">
         {scenarios.map((s) =>
           s.winProbability > 0 ? (
-            <HoverTip key={s.scenarioId} className="h-full" style={{ width: `${s.winProbability * 100}%` }} content={`${s.name}: ranked first in ${(s.winProbability * 100).toFixed(1)}% of trials`}>
+            <HoverTip key={s.scenarioId} className="h-full" style={{ width: `${s.winProbability * 100}%` }} content={`${s.name}: highest score in ${Math.round(s.winProbability * 100)}% of trials`}>
               <div className="flex h-full items-center justify-center text-[11px] font-semibold text-bg transition-all duration-500" style={{ background: scenarioColor(s.slot) }}>
                 {s.winProbability >= 0.08 ? `${Math.round(s.winProbability * 100)}%` : ""}
               </div>
@@ -136,7 +136,7 @@ export function WinProbabilityBar({ scenarios }: { scenarios: ScenarioOutcome[] 
         {scenarios.map((s) => (
           <li key={s.scenarioId} className="flex items-center justify-between gap-2 text-[13px]">
             <ScenarioChip slot={s.slot} name={s.name} className="text-muted" />
-            <span className="num shrink-0 text-fg">{(s.winProbability * 100).toFixed(1)}%</span>
+            <span className="num shrink-0 text-fg">{Math.round(s.winProbability * 100)}%</span>
           </li>
         ))}
       </ul>

@@ -6,6 +6,7 @@
 //  4. A failed save stays visible until it succeeds, and closing the page
 //     with unsaved edits asks first.
 //  5. Corrupt and future-version entries are set aside, never deleted.
+//  6. Export to JSON and import back round-trips without overwriting.
 //
 // Usage: node e2e/datasafety.mjs [baseUrl]
 import { chromium } from "playwright";
@@ -169,6 +170,23 @@ await check("corrupt and future-version entries are set aside, never deleted", a
   await page.goto(BASE + "/app/settings", { waitUntil: "networkidle" });
   await page.getByText("1 saved simulation could not be read").waitFor();
   await page.getByText(/saved by a newer version/).waitFor();
+});
+
+await check("export to JSON and import it back without overwriting", async (_ctx, newPage) => {
+  const page = await newPage();
+  const id = await openFirst(page);
+  const title = await titleOf(page, id);
+  await page.getByRole("button", { name: "More actions" }).click();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Export as JSON" }).click()]);
+  const file = await download.path();
+  const before = (await stored(page)).length;
+  await page.goto(BASE + "/app", { waitUntil: "networkidle" });
+  await page.locator('input[type="file"][aria-label^="Import"]').setInputFiles(file);
+  await page.getByText("Imported 1 simulation").waitFor();
+  const after = await stored(page);
+  if (after.length !== before + 1) throw new Error(`expected ${before + 1} simulations, found ${after.length}`);
+  if (!after.some((s) => s.id === id && s.title === title)) throw new Error("the original was changed");
+  if (!after.some((s) => s.id !== id && s.title === `${title} (imported)`)) throw new Error("the imported copy is missing");
 });
 
 await browser.close();

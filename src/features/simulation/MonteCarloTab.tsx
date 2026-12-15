@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo } from "react";
-import { Dices, Play } from "lucide-react";
+import { ChevronRight, Dices, Play } from "lucide-react";
+import { Term } from "../../components/ui/Term";
 import type { AnalysisSettings, DistributionOverride, Simulation } from "../../types/domain";
 import type { WorkspaceProps } from "./types";
 import { runMonteCarlo } from "../../engine/montecarlo/monteCarlo";
@@ -33,6 +34,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
   // Defer heavy recomputation so typing in inputs stays responsive.
   const deferred = useDeferredValue(sim);
   const result = useMemo(() => runMonteCarlo(deferred), [deferred]);
+  const overrideCount = result.layout.variables.filter((v) => v.overridden).length;
   const stale = deferred !== sim;
   const names = Object.fromEntries(sim.scenarios.map((s) => [s.id, s.name]));
   const baseline = sim.scenarios.find((s) => s.id === settings.baselineScenarioId);
@@ -47,7 +49,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
       <Panel bodyClassName="p-4">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
           <label className="grid grid-cols-1 gap-1">
-            <span className="text-xs text-muted">Trials</span>
+            <span className="text-xs text-muted"><Term id="trials">Trials</Term></span>
             <Select value={settings.trials} onChange={(e) => setSettings({ trials: Number(e.target.value) })} className="w-28">
               {TRIAL_OPTIONS.map((t) => (
                 <option key={t} value={t}>{t.toLocaleString()}</option>
@@ -55,7 +57,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
             </Select>
           </label>
           <label className="grid grid-cols-1 gap-1">
-            <span className="text-xs text-muted">Random seed</span>
+            <span className="text-xs text-muted"><Term id="seed">Random seed</Term></span>
             <div className="flex gap-1.5">
               <NumberInput aria-label="Random seed" value={settings.seed} onChange={(v) => v != null && setSettings({ seed: Math.abs(Math.round(v)) })} className="w-32" />
               <Button icon={<Dices className="size-3.5" />} onClick={() => setSettings({ seed: Math.floor(Math.random() * 1e9) })} title="Draw a new seed">
@@ -139,7 +141,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
 
       <ChartCard
         title="Outcome ranges"
-        description="Pessimistic (P10), median and optimistic (P90) weighted score per scenario."
+        description={<>Pessimistic (<Term id="percentile">P10</Term>), median and optimistic (P90) weighted score per scenario.</>}
         chart={<PercentileStrip items={result.scenarios.map((s) => ({ slot: s.slot, name: s.name, stats: s.score }))} domain={[0, 100]} label="Score percentiles" />}
         table={<OutcomeTable scenarios={result.scenarios} pick={(s) => s.score} />}
       />
@@ -209,12 +211,22 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
         title="Uncertain variables"
         description="Every rating, weight, cost and duration can carry a probability distribution. Defaults: a rating spreads ±1 (high confidence), ±2 (medium) or ±3 (low) around its value as a triangular distribution, cut at 0 and 10; a missing rating is anywhere from 0 to 10; a cost or duration range is triangular between its low and high ends, peaking in the middle. Cost and duration change the score only through a cost or duration criterion. Edit any of them and the simulation reruns instantly."
       >
-        <UncertaintyEditor variables={result.layout.variables} scenarioNames={names} onOverride={setOverride} onReset={() => setSettings({ overrides: {} })} />
+        {/* Collapsed by default: the full list is long, and most people only need the summary above. */}
+        <details className="group" open={overrideCount > 0}>
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-medium text-fg [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />
+            Show and edit {result.layout.variables.length} variables
+            {overrideCount > 0 && <span className="text-xs font-normal text-muted">· {overrideCount} edited</span>}
+          </summary>
+          <div className="mt-4">
+            <UncertaintyEditor variables={result.layout.variables} scenarioNames={names} onOverride={setOverride} onReset={() => setSettings({ overrides: {} })} />
+          </div>
+        </details>
       </Panel>
 
       <Callout tone="info" title="How to read this">
         <span>
-          Each trial draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. Every variable is drawn independently. If your ratings share a bias (for example, you rated every option a little optimistically), the real gap between options is likely <em>less</em> uncertain than shown here. The same seed and settings always reproduce the same results, and each variable has its own random stream, so changing one input leaves the other inputs' draws unchanged.
+          Each <Term id="trials">trial</Term> draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. Every variable is drawn independently. If your ratings share a bias (for example, you rated every option a little optimistically), the real gap between options is likely <em>less</em> uncertain than shown here. The same seed and settings always reproduce the same results, and each variable has its own random stream, so changing one input leaves the other inputs' draws unchanged.
         </span>
       </Callout>
     </div>

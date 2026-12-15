@@ -11,6 +11,7 @@ const NewSimulationPage = lazy(() => import("./features/wizard/NewSimulationPage
 const SimulationPage = lazy(() => import("./features/simulation/SimulationPage"));
 const AnalyticsPage = lazy(() => import("./features/analytics/AnalyticsPage"));
 const SettingsPage = lazy(() => import("./features/settings/SettingsPage"));
+const GlossaryPage = lazy(() => import("./features/glossary/GlossaryPage"));
 
 function Loading() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="sim/:id" element={<Suspense fallback={<Loading />}><SimulationPage /></Suspense>} />
         <Route path="analytics" element={<Suspense fallback={<Loading />}><AnalyticsPage /></Suspense>} />
         <Route path="settings" element={<Suspense fallback={<Loading />}><SettingsPage /></Suspense>} />
+        <Route path="glossary" element={<Suspense fallback={<Loading />}><GlossaryPage /></Suspense>} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage standalone />} />
