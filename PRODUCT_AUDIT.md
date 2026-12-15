@@ -3,6 +3,7 @@
 - **Audited:** commit `66f21b2` on branch `build/mvp`, 2026-12-15.
 - **Scope:** product functionality, the maths behind scoring and simulation, predictive analytics, UX, and architecture, reliability and security.
 - **Changes:** none. The audit was read-only. Experiments ran in scratch directories, against copies of the app and its data.
+- **Fixes:** made afterwards on branch `audit/fixes` (not merged). See [section 8, Fix status](#8-fix-status).
 
 **Severity scale**
 
@@ -255,3 +256,124 @@ All of the following were verified in the browser at 375, 768 and 1440 px wide, 
 | 10 | **Generation and save reliability:**<ul><li>abort generation, and lock editing while it runs;</li><li>ordered Supabase saves with a revision column;</li><li>`deno check` in CI;</li><li>pinned Python dependencies;</li><li>training job limits.</li></ul> | T9, T11–T14 | Medium |
 | 11 | **Test gaps:**<ul><li>persistence tests;</li><li>AI handler tests with a mocked client;</li><li>RLS tests;</li><li>end-to-end tests against `vite preview`;</li><li>`npm audit` and `pip-audit` in CI.</li></ul> | T4 | Medium |
 | 12 | **Low-severity items:** everything else marked Low. | — | Low |
+
+---
+
+## 8. Fix status
+
+Fixes were made on branch `audit/fixes`, which starts from `deploy/prep`. **Nothing is merged.** Commits, oldest first:
+
+| Commit | Covers |
+|---|---|
+| `36a4d16` | Recommendation 1: honest verdicts |
+| `98465d4` | Recommendation 4: cost and duration criteria, safer model linking |
+| `571acb5` | Recommendation 2: AI endpoint lockdown |
+| `7c18b96` | Recommendation 3: analytics verdicts, splits and provenance |
+| `d71778f` | Recommendation 5: data protection |
+| `40373fd` | Simulation fidelity |
+| `af0fb19` | Safe generation and undo |
+| `e7c08c2` | UX: tabs, glossary, export and import |
+| `350beb1` | Reliability and hardening |
+| `65fc6c7` | Claude generator tests |
+
+Items marked `deploy/prep` were fixed by the earlier deployment-preparation branch, which `audit/fixes` includes.
+
+**Status key**
+- **Fixed**: changed in code, and covered by a unit or end-to-end test, or checked by hand where stated.
+- **Partly**: the main problem is fixed, and the remaining gap is stated.
+- **Documented**: the behaviour is kept on purpose, and the app or code says so.
+- **Open**: not done.
+
+### Maths
+
+| ID | Status | What changed |
+|---|---|---|
+| M1 | Fixed | The template rates nothing. No leader, win rate or flip point is shown until each scenario is rated on at least 70% of total importance. The Overview shows a ratings grid with progress. |
+| M2 | Fixed | "Too close to call" means P(leader ahead) < 0.8, using the same distributions as Monte Carlo. Checked against simulation on every bundled sample. |
+| M3 | Fixed | Score bands are approximate 10th–90th percentiles, not extremes. |
+| M4 | Fixed | Cost and duration can be added as explicit criteria. Otherwise the app says plainly that they are not in the score. |
+| M5 | Fixed | Each flip point re-ranks every scenario. "Most sensitive" is sorted globally. Self-comparisons are dropped. |
+| M6 | Fixed | The bounded Normal is truncated, not clipped. |
+| M7 | Documented | A rating's most likely value stays at the stated rating. Near 0 and 10 the window is one-sided, so the average draw sits slightly inside the scale. `variables.ts` documents this. |
+| M8 | Documented | The Monte Carlo page says rating errors are drawn independently, and what that means for gaps between options. |
+| M9 | Fixed | One-sided cost and time ranges are not simulated. The template invents no estimates. Default spreads are documented in the variable editor. |
+| M10 | Fixed | The tornado stays within each variable's bounds. Overrides are clamped, both in the engine and in the editor. |
+| M11 | Fixed | Raw ρ² values, with a 2/√n noise floor. |
+| M12 | Fixed | A linked model sets the range to its 95% interval when it has one. σ is stored unrounded. |
+| M13 | Fixed | Ties count as half everywhere. Shares are whole percentages. The label is now "How often each scenario scored highest". |
+| M14 | Fixed | Each variable has its own random stream. |
+| M15 | Fixed | Seeds are hashed as text. Weight perturbation is symmetric. Default spreads are documented. The flip text and median label are corrected. |
+
+### Analytics
+
+| ID | Status | What changed |
+|---|---|---|
+| A1 | **Open** | Classification and forecast results still cannot feed a decision. Only a regression prediction can be linked, into cost or duration. |
+| A2 | Fixed | Duplicate rows stay in one split (group split), and the duplicate count is reported. |
+| A3 | Fixed | Verdicts come from a paired bootstrap interval: better, inconclusive or worse. |
+| A4 | Fixed | The target's unit is recorded at training and must be confirmed when linking. The currency comes from the selected scenario. |
+| A5 | Fixed | Normalized row fingerprints catch re-uploaded synthetic data, whatever the file encoding. |
+| A6 | Fixed | Training rows are excluded from evaluation by row fingerprint. |
+| A7 | Fixed | Known categories are stored. Matching is case-insensitive, and unseen values are warned about. |
+| A8 | Fixed | Evaluation flags features more than 20% imputed, out-of-range inputs, and a target on a different scale. |
+| A9 | Partly | The UI says "on average", and σ comes from the wider of the 80% and 95% intervals. The empirical quantiles are not yet passed to Monte Carlo. |
+| A10 | Fixed | The classification verdict uses log loss. |
+| A11 | Fixed | ETS and ARIMA try the period implied by the data's frequency. |
+| A12 | Partly | Forecast intervals are widened, never narrowed, to cover the validation errors. This uses one validation window, not rolling origins. |
+| A13 | Fixed | One day/month order per date column. Ambiguous columns are flagged. |
+| A14 | Fixed | Test metrics have 95% intervals. `split_id` marks the models that were scored on the same rows. |
+| A15 | Fixed | Rank-correlation and single-feature leakage checks. |
+| A16 | Fixed | Numbers in local formats are flagged. |
+| A17 | Fixed | Persistent version counter for each name and task. |
+| A18 | Fixed | Seasonal-naïve column, coverage targets, MAPE note and probability caveat. |
+| A19 | Fixed | The training form's column filters. |
+
+### Architecture and reliability
+
+| ID | Status | What changed |
+|---|---|---|
+| T1 | Fixed (`deploy/prep`) | Production builds call a Vercel Function, with Gemini or Claude, and fall back to the template. The Edge Function compile is covered under T12. |
+| T2 | Fixed (`deploy/prep`) | SPA fallback, PWA manifest, Render config. No localhost default in production. |
+| T3 | Partly | The code is fixed (T6, T11) and redirect setup is documented in DEPLOYMENT.md. It has still **not been run against a real Supabase project**. |
+| T4 | Partly | Added:<ul><li>storage and schema tests;</li><li>Supabase repository tests against a fake with row-level security;</li><li>Claude generator tests with a mocked client;</li><li>two-tab and failed-save end-to-end tests;</li><li>end-to-end tests against `vite preview`.</li></ul>Still missing:<ul><li>`AuthProvider` tests, which need a DOM test environment that isn't installed;</li><li>RLS tests against a real Postgres.</li></ul> |
+| T5 | Fixed | Revision checks with a conflict banner. Live sync between tabs. Deletions are respected. |
+| T6 | Fixed | The repository is keyed on the user id. |
+| T7 | Fixed | The health check makes one cached, free `models.retrieve` call. |
+| T8 | Fixed | Zod validation and migration. Invalid entries are quarantined, and newer-version entries are kept untouched. "Delete all" uses `removeItem`. |
+| T9 | Fixed | Generation can be aborted. Tabs are locked while it runs. Updates to unknown ids are ignored. |
+| T10 | Fixed | Save status is tracked per simulation, with a persistent banner and a `beforeunload` warning. |
+| T11 | Fixed | Saves are serialized per simulation, with a revision column (migration 0002). Saves flush on `visibilitychange` and `pagehide`. |
+| T12 | Partly | CI runs `deno check` on the Edge Function and compares SDK pins. **Deno isn't installed locally, so the CI job hasn't run yet.** |
+| T13 | Fixed | `requirements.lock`. Loading a model warns if it was saved with other library versions. |
+| T14 | Fixed | One training job at a time, a time budget, bounded forests, and size and storage quotas. |
+| T15 | Fixed | All four edge cases. |
+| T16 | Fixed | An error boundary for each page, a message for chunks that fail to load, and a shared AI status. |
+
+### UX
+
+| ID | Status | What changed |
+|---|---|---|
+| U1 | Fixed | Export to JSON, CSV or print/PDF; Export all; Import. Share links are **not** added. |
+| U2 | Fixed | The 3 most recent snapshots, an Undo toast, and "Earlier versions". |
+| U3 | Fixed | Renames follow edited options. Removed options are unlinked, never deleted. New criteria needing ratings are listed. |
+| U4 | Fixed | A guided ratings grid with progress. Verdicts are hidden until enough cells are rated. |
+| U5 | Fixed | Five tabs. Old `?tab=` links still work. |
+| U6 | Fixed | A glossary page and inline definitions. |
+| U7 | Fixed | Toasts sit at the bottom-left beside the sidebar on desktop, and at the top on mobile. The top-right position the audit suggested covered the header menu. |
+| U8 | Fixed | A typed Predict form, with dropdowns. |
+| U9 | Fixed | The variable list is collapsed until needed. |
+| U10 | Fixed | The default category is "Other". |
+| U11 | Fixed | Criteria show only the percentage, and descriptions wrap. |
+| U12 | Fixed (`deploy/prep`) | 16 px fields on touch screens. |
+
+### Security
+
+| ID | Status | What changed |
+|---|---|---|
+| S1 | Fixed in code | Callers must be signed in. CORS is limited to an allowlist. Rate limits per user and per IP. Lower token caps. **Owner action:** set a monthly spend limit with the AI provider. |
+| S2 | Partly | Write requests need an allowed origin (see S3). One training job at a time, with storage quotas. **There is still no per-user authentication, so the analytics service must not be offered to several users.** |
+| S3 | Fixed | The dev proxy refuses cross-origin and non-JSON POST requests. The analytics service refuses writes from origins that aren't allowed when `ANALYTICS_ENFORCE_ORIGIN=true`, which `render.yaml` sets. It is off by default, for local use. |
+| S4 | Fixed | Upload size is checked from `Content-Length` before the body is read. |
+| S5 | Fixed | Errors map to fixed messages, and tag-like user text is neutralized. |
+| S6 | Partly | Done:<ul><li>a Content Security Policy;</li><li>self-hosted fonts;</li><li>Supabase loaded only when it is used;</li><li>Actions pinned by SHA;</li><li>`npm audit` and `pip-audit` in CI.</li></ul>Supabase tokens are still kept in localStorage, which is the SDK's default. |
+

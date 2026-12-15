@@ -238,7 +238,7 @@ curl -s -X POST https://what-if-analytics.onrender.com/datasets -H "Origin: http
 - **The Home Screen app has its own storage, separate from Safari's.**
   - Simulations you made in Safari don't appear in the Home Screen app, and the reverse is also true.
   - Pick one place to use it.
-  - The app has no export or import yet (PRODUCT_AUDIT.md, U1), so there's no way to move simulations between them.
+  - To move simulations between them, use **Settings → Export all** in one, then **Import** (Dashboard or Settings) in the other. Imports never overwrite: a clashing simulation gets a new id and " (imported)" in its title.
 - **iOS may delete website data that hasn't been used for a while.** Home Screen apps are exempt from Safari's 7-day script-storage deletion, so the Home Screen app is the safer place to keep simulations.
 - **Clearing Safari's website data**, or deleting the Home Screen icon, deletes that copy's simulations.
 - **It needs a network connection to open.** There is no offline mode (no service worker). Simulations themselves are stored on the phone.
@@ -383,7 +383,7 @@ The app already supports Supabase sign-in and cloud sync (`supabase/migrations/0
 2. **Configure the redirect URLs.** In Supabase **Authentication → URL Configuration**:
    - set the Site URL to your Vercel URL;
    - add `https://<your-app>/app` to the redirect allow-list. The magic link returns to `/app`.
-3. **Fix the sync issues first.** Read PRODUCT_AUDIT.md T6 and T11 (Supabase reload and save-ordering issues) before relying on cloud sync.
+3. **Run migration 0002 and test sync on your project first.** The reload and save-ordering issues (PRODUCT_AUDIT.md T6, T11) are fixed on branch `audit/fixes`, and saves are checked against a `revision` column (`supabase/migrations/0002_simulation_revision.sql`). This was tested against an in-memory fake with row-level security, not a real Supabase project. Before relying on cloud sync, open the same simulation in two browsers and check that a stale save shows the "changed elsewhere" banner.
 
 ---
 
