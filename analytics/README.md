@@ -12,7 +12,7 @@ No deep learning, no paid services, no network calls at runtime.
 ```bash
 cd analytics
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install -r requirements.lock   # exact tested versions (ranges: requirements.txt)
 ```
 
 ## Run
@@ -103,10 +103,15 @@ Notes on fields:
   documented in the script and `MANIFEST.json`), are named `synthetic_*.csv`, are registered
   at startup as `provenance: "synthetic"`, `is_sample: true` (idempotent by sha256), and cannot
   be deleted through the API.
-* A byte-identical copy of a synthetic dataset cannot be re-uploaded as `real`
-  (`provenance_conflict`).
+* Data copied from a synthetic dataset cannot be re-uploaded as `real` (`provenance_conflict`).
+  The check uses row fingerprints (normalized values, ignoring column names and order), so a
+  trailing newline, CRLF line endings, a removed row or a renamed column do not get around it.
+  Half or more of the rows matching a synthetic dataset is refused; 10% or more is flagged.
 * Every dataset stores the sha256 of the exact uploaded bytes; models record the training
   dataset's id, sha256 and provenance.
+* Dates written like `01/02/2024` are read in one day/month order per column (never row by
+  row); a column where no part exceeds 12 is flagged as ambiguous. Columns that look like
+  formatted numbers (`$1,200`, `1,5`) are flagged instead of silently becoming categories.
 * Models trained on synthetic data always carry the limitation
   *"Trained and evaluated on synthetic data. These metrics describe fit to generated data,
   not real-world accuracy."* and their predictions carry a warning that they are illustrative.
@@ -116,15 +121,18 @@ Notes on fields:
 
 1. Rows with a missing target are dropped (and counted in `warnings`).
 2. The data are **split first** into train / validation / test.
-   * `random`: seeded permutation (stratified by class for classification).
+   * `random`: seeded permutation (stratified by class for classification). Rows that repeat
+     another row's features and target are kept together in one split, so a test row never
+     has a copy in training; the duplicate count is reported in `duplicate_rows` and `warnings`.
    * `time`: stable sort by time, earliest block = train, then validation, then test; no shuffling.
      Chosen automatically whenever a `time_column` is given, and always for forecasts.
 3. All preprocessing (median / most-frequent imputation, standard scaling, one-hot encoding with
    unknown categories ignored) lives inside an sklearn `Pipeline` that is fitted on the
    **training split only**; validation, test and prediction rows only pass through `transform`.
-4. Suspected leakage is **reported, not silently fixed**: any feature that is an exact copy of
-   the target, or has |Pearson correlation| > 0.98 with it on the training split, produces a
-   warning.
+4. Suspected leakage is **reported, not silently fixed**: a feature that is an exact copy of
+   the target, has |Pearson| or |rank| correlation > 0.98 with it on the training split, or on
+   its own predicts the validation target almost perfectly (a small tree per feature: catches a
+   re-encoded class label) produces a warning.
 5. Other feature warnings: identifier-like columns, constant columns, free-text columns,
    mostly-missing columns, datetime features (converted to days since 1970-01-01).
 
@@ -141,15 +149,21 @@ Notes on fields:
   regression → mean of the training target; classification → majority class of the training
   split (log loss uses training class frequencies); forecast → naive last value (and seasonal
   naive if a period is known).
-* `beats_baseline`: regression — test MAE < baseline test MAE; classification — test accuracy >
-  baseline test accuracy; forecast — test MAE < the best applicable baseline test MAE (a naive
-  model cannot beat itself, so it is always `false`).
+* `comparison` gives a three-way verdict, `better` / `inconclusive` / `worse`, from a paired
+  bootstrap 95% interval of the mean per-row loss difference on the test set (absolute error
+  for regression and forecasts, log loss for classification; a moving-block bootstrap for
+  forecasts). `beats_baseline` is true only for `better`. A point comparison on a few dozen
+  rows called pure noise "better" 20–40% of the time; the interval does not.
+* `metric_ci.test` holds 95% bootstrap intervals for the test metrics. `split_id` identifies
+  the exact test rows: compare metrics across models only when it matches.
 * Training is deterministic for a given request (seeded splits and estimators, single-threaded
   forests): the same request reproduces identical metrics.
 * `POST /models/{id}/evaluate` scores a trained model on a separate dataset of observed outcomes,
-  with the stored training baseline. Using the training file itself (same sha256) is flagged as
-  `IN-SAMPLE EVALUATION`. Forecasts are compared only to observations after the end of the
-  training series that fall on the model's time grid.
+  with the stored training baseline. Rows the model was trained on are found by row
+  fingerprint and excluded (`rows_excluded_in_training`), however the file is encoded.
+  Features more than 20% missing or unusable, inputs mostly outside the training range, and a
+  target on a different scale are flagged. Forecasts are compared only to observations after
+  the end of the training series that fall on the model's time grid.
 
 ## Uncertainty
 
@@ -161,11 +175,18 @@ Notes on fields:
 * **Classification**: class probabilities from `predict_proba` (not recalibrated).
 * **Forecast**: ETS and ARIMA use statsmodels' model-based prediction intervals; naive and seasonal
   naive use residual-based normal intervals (σ·√h, and σ·√(⌊(h−1)/m⌋+1) for seasonal naive).
+  Model selection makes these intervals too narrow, so they are widened (never narrowed) until
+  they would have covered the validation errors at their nominal rates
+  (`interval_widening`). With no `seasonal_period`, ETS and ARIMA also try the period implied
+  by the data's frequency (e.g. 12 for monthly).
+* Prediction intervals hold **on average** across cases, not for each individual case.
 
 ## Model versioning
 
-Models are grouped by `name` (default `"{dataset name} · {target} · {algorithm}"`). Each training
-run with the same name creates a new version (v1, v2, …); versions are never overwritten. Each
+Models are grouped by `name` and `task` (default name `"{dataset name} · {target} · {algorithm}"`).
+Each training run in a family creates a new version (v1, v2, …); versions are never overwritten,
+and a deleted version's number is never reused (`storage/models/_versions.json`). The target's
+unit (`target_unit`, e.g. `USD`) and each categorical feature's known values are recorded. Each
 version is stored in `storage/models/<id>/` as `model.joblib` plus `metadata.json` (id, name,
 version, task, algorithm, target, features, feature types, time column, dataset id / sha256 /
 provenance, selected params and candidate grid, seed, full request, split sizes, metrics,
@@ -183,15 +204,22 @@ baseline metrics, warnings, limitations, library versions, created_at).
 * Associations are not causal effects; "what-if" changes to inputs are not interventions.
 * Storage is a local folder with a process-level lock: single-instance use only, no auth.
 * Uploads are parsed in memory (10 MB / 200k rows / 200 columns limits).
-* joblib artifacts must be loaded with compatible library versions (recorded in metadata);
-  never load model files from untrusted sources.
+* joblib artifacts must be loaded with compatible library versions (recorded in metadata;
+  predictions and evaluations warn when scikit-learn or statsmodels has changed). Install the
+  pinned versions from `requirements.lock`. Never load model files from untrusted sources.
+* Resource bounds: one training job at a time (others get `429 busy`), a 60-second budget
+  after which remaining candidates are skipped, forests on large data use capped bootstrap
+  samples, and models over 50 MB or storage over 500 MB are refused
+  (`ANALYTICS_MAX_CONCURRENT_TRAINING`, `ANALYTICS_TRAIN_TIME_BUDGET_SECONDS`,
+  `ANALYTICS_MAX_MODEL_MB`, `ANALYTICS_MAX_STORAGE_MB`). A job that has started still runs to
+  completion if the client gives up.
 
 ## Remaining work
 
 * Authentication / per-user storage and a real database for metadata.
-* Background job queue for long trainings; progress reporting.
+* A real background job queue with cancellation for long trainings; progress reporting.
 * Cross-validation and wider hyper-parameter search; probability calibration; adaptive
   (normalized / quantile) conformal intervals; conformal intervals for forecasts.
 * Exogenous regressors and gap handling for forecasts; holiday effects.
-* Dataset versioning / lineage between uploads; schema checks between training and evaluation sets.
+* Dataset versioning / lineage between uploads.
 * Drift monitoring when evaluating models on new real-world data.

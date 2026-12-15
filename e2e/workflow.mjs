@@ -187,10 +187,13 @@ await step("train a regression model", async () => {
 await step("predict and link the interval to a scenario", async () => {
   const predictPanel = page.getByText("Enter feature values for one case").locator("xpath=ancestor::section[1]");
   const fields = predictPanel.locator("label");
-  const values = { distance_km: "1500", household_size: "3", home_size_sqft: "1800", has_pets: "1", season: "summer" };
+  const values = { distance_km: "1500", household_size: "3", home_size_sqft: "1800", has_pets: "true", season: "summer" };
   for (let i = 0; i < (await fields.count()); i++) {
-    const name = (await fields.nth(i).locator("span").first().innerText()).trim();
-    if (values[name]) await fields.nth(i).locator("input").fill(values[name]);
+    const name = (await fields.nth(i).locator("span").first().innerText()).split("·")[0].trim();
+    if (!values[name]) continue;
+    const select = fields.nth(i).locator("select");
+    if (await select.count()) await select.selectOption(values[name]);
+    else await fields.nth(i).locator("input").fill(values[name]);
   }
   await page.getByRole("button", { name: "Predict" }).click();
   await page.getByText("80% interval").first().waitFor();

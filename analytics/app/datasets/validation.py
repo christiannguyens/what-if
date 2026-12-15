@@ -224,15 +224,62 @@ def to_boolean(series: pd.Series) -> pd.Series:
     return series.astype(object).map(conv).astype("float64")
 
 
+_NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})([/.\-])(\d{1,2})\2(\d{2}|\d{4})(?:[ T].*)?\s*$")
+
+
+def numeric_date_order(series: pd.Series) -> Optional[str]:
+    """For dates written like 01/02/2024: "dmy", "mdy", "ambiguous" (no value
+    has a part above 12) or "conflict" (both orders occur). None when the
+    column does not use this style. One order is chosen per column, never per row."""
+    values = series.dropna().astype(str)
+    if len(values) == 0:
+        return None
+    parts = values.str.extract(_NUMERIC_DATE)
+    hit = parts[0].notna()
+    if hit.mean() < TYPE_MAJORITY:
+        return None
+    first = parts.loc[hit, 0].astype(int)
+    second = parts.loc[hit, 2].astype(int)
+    day_first = bool((first > 12).any())
+    month_first = bool((second > 12).any())
+    if day_first and month_first:
+        return "conflict"
+    if day_first:
+        return "dmy"
+    if month_first:
+        return "mdy"
+    return "ambiguous"
+
+
 def to_datetime(series: pd.Series) -> pd.Series:
     s = series.astype(object)
-    out = pd.to_datetime(s, errors="coerce", format="mixed")
+    order = numeric_date_order(s)
+    if order in ("dmy", "mdy", "ambiguous"):
+        # Same order for every row. Ambiguous columns use month-first (pandas'
+        # default) and are flagged when the dataset is profiled.
+        out = pd.to_datetime(s, errors="coerce", format="mixed", dayfirst=order == "dmy")
+        # format="mixed" may still swap day and month on a row where the chosen
+        # order is impossible; reject those instead of guessing.
+        parts = s.astype(str).str.extract(_NUMERIC_DATE)
+        ok = parts[0].notna()
+        if ok.any():
+            a = pd.to_numeric(parts[0], errors="coerce")
+            b = pd.to_numeric(parts[2], errors="coerce")
+            month = b if order == "dmy" else a
+            out = out.where(~ok | (month <= 12))
+    else:
+        out = pd.to_datetime(s, errors="coerce", format="mixed")
     try:
         if getattr(out.dt, "tz", None) is not None:
             out = out.dt.tz_convert("UTC").dt.tz_localize(None)
     except (AttributeError, TypeError):
         pass
     return out
+
+
+_FORMATTED_NUMBER = re.compile(
+    r"^[-+(]?\s*[$€£¥]?\s*-?\d{1,3}(?:[,.\u00a0' ]\d{3})*(?:[.,]\d+)?\s*[$€£¥%]?\)?$|^[-+]?\d+,\d+$"
+)
 
 
 def infer_column_type(raw: pd.Series) -> tuple[str, dict[str, int]]:
@@ -423,6 +470,45 @@ def profile_frame(parsed: ParsedCSV) -> tuple[dict[str, str], list[dict], list[d
                 profile["max"] = _num_or_none(valid.max())
                 profile["mean"] = _num_or_none(round(float(valid.mean()), 6))
         columns.append(profile)
+
+        if dtype == "datetime":
+            order = numeric_date_order(series)
+            if order == "ambiguous":
+                issues.append(
+                    {
+                        "severity": "warning",
+                        "column": col,
+                        "code": "ambiguous_date_format",
+                        "message": f"Dates in '{col}' could be day/month or month/day (no part is above 12); "
+                        "read as month/day. Use YYYY-MM-DD to be unambiguous.",
+                        "count": None,
+                    }
+                )
+            elif order == "conflict":
+                issues.append(
+                    {
+                        "severity": "warning",
+                        "column": col,
+                        "code": "ambiguous_date_format",
+                        "message": f"Dates in '{col}' mix day/month and month/day order; values that do not fit "
+                        "the majority order were treated as missing.",
+                        "count": None,
+                    }
+                )
+        if dtype in ("categorical", "text"):
+            formatted = non_null.astype(str).str.strip().str.match(_FORMATTED_NUMBER)
+            if len(non_null) and formatted.mean() >= TYPE_MAJORITY:
+                issues.append(
+                    {
+                        "severity": "warning",
+                        "column": col,
+                        "code": "formatted_numbers",
+                        "message": f"'{col}' looks like numbers written with currency symbols, thousands separators "
+                        "or decimal commas (e.g. '$1,200' or '1,5'), so it is treated as categories. Remove the "
+                        "formatting to use it as a number.",
+                        "count": int(formatted.sum()),
+                    }
+                )
 
         if missing == n_rows:
             issues.append(

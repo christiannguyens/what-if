@@ -129,6 +129,9 @@ class TrainRequest(StrictModel):
     split: SplitConfig = Field(default_factory=SplitConfig)
     horizon: int = Field(12, ge=1, le=120)
     seasonal_period: Optional[int] = Field(None, ge=2, le=366)
+    # Unit of the target, e.g. "USD" or "months", recorded so predictions are
+    # not linked into a scenario in the wrong unit.
+    target_unit: Optional[str] = Field(None, max_length=40)
 
     @field_validator("name")
     @classmethod
@@ -189,6 +192,25 @@ class ForecastBlock(BaseModel):
     points: list[ForecastPoint]
 
 
+class BaselineComparison(BaseModel):
+    """Model vs baseline on the test set, with a paired bootstrap interval."""
+
+    metric: str
+    model_value: Optional[float] = None
+    baseline_value: Optional[float] = None
+    baseline: str
+    # Mean per-row loss reduction (baseline − model); positive = model better.
+    difference: Optional[float] = None
+    ci_low: Optional[float] = None
+    ci_high: Optional[float] = None
+    level: float
+    n: int
+    n_boot: int
+    method: str
+    verdict: Literal["better", "inconclusive", "worse"]
+    note: Optional[str] = None
+
+
 class ModelRecord(BaseModel):
     id: str
     name: str
@@ -209,6 +231,18 @@ class ModelRecord(BaseModel):
     warnings: list[str]
     limitations: list[str]
     forecast: Optional[ForecastBlock] = None
+    target_unit: Optional[str] = None
+    baseline: Optional[str] = None
+    comparison: Optional[BaselineComparison] = None
+    # 95% bootstrap intervals for test metrics: {"test": {"mae": [lo, hi], ...}}
+    metric_ci: Optional[dict[str, dict[str, list[Optional[float]]]]] = None
+    # Models with the same split_id were scored on exactly the same test rows.
+    split_id: Optional[str] = None
+    duplicate_rows: Optional[int] = None
+    feature_types: dict[str, str] = Field(default_factory=dict)
+    # Known values of each categorical feature (for prediction forms).
+    feature_categories: dict[str, list[str]] = Field(default_factory=dict)
+    interval_widening: Optional[dict[str, float]] = None
 
 
 class ModelList(BaseModel):
@@ -257,3 +291,6 @@ class EvaluateResponse(BaseModel):
     baseline_metrics: MetricDict
     warnings: list[str]
     limitations: list[str]
+    # Rows dropped because the model was trained on them.
+    rows_excluded_in_training: int = 0
+    comparison: Optional[BaselineComparison] = None

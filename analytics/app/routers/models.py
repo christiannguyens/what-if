@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import threading
+
 from fastapi import APIRouter
 from fastapi.concurrency import run_in_threadpool
 
+from .. import config
+from ..errors import APIError
 from ..modeling import registry, trainer
 from ..schemas import (
     DeletedResponse,
@@ -23,9 +27,23 @@ router = APIRouter(prefix="/models", tags=["models"])
 ERRORS = {400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}, 422: {"model": ErrorResponse}}
 
 
-@router.post("/train", response_model=ModelRecord, status_code=201, responses=ERRORS)
+# Training is CPU-heavy and keeps running if the client gives up, so only a
+# fixed number of jobs run at once; extra requests are told to retry.
+_TRAINING_SLOTS = threading.BoundedSemaphore(max(1, config.MAX_CONCURRENT_TRAINING))
+
+
+def _train_with_slot(req: TrainRequest) -> dict:
+    try:
+        return trainer.train(req)
+    finally:
+        _TRAINING_SLOTS.release()
+
+
+@router.post("/train", response_model=ModelRecord, status_code=201, responses={**ERRORS, 429: {"model": ErrorResponse}})
 async def train_model(req: TrainRequest) -> dict:
-    meta = await run_in_threadpool(trainer.train, req)
+    if not _TRAINING_SLOTS.acquire(blocking=False):
+        raise APIError(429, "busy", "Another model is training. Try again in a moment.", {"retry_after_seconds": 10})
+    meta = await run_in_threadpool(_train_with_slot, req)
     return registry.public_record(meta)
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pandas as pd
 import pytest
 
 from app.datasets import validation
@@ -94,3 +95,25 @@ def test_latin1_and_semicolon_fallback():
     assert parsed.encoding == "latin-1" and parsed.delimiter == ";"
     assert parsed.frame.iloc[0, 0] == "Montréal"
     assert {"encoding_fallback", "non_comma_delimiter"} <= {i["code"] for i in issues}
+
+
+def test_day_month_order_is_chosen_per_column():
+    """01/02 and 13/02 in one column are both day-first (audit A13)."""
+    s = pd.Series(["01/02/2024", "13/02/2024", "28/02/2024"], dtype=object)
+    assert validation.numeric_date_order(s) == "dmy"
+    out = validation.to_datetime(s)
+    assert [d.month for d in out] == [2, 2, 2]
+    assert [d.day for d in out] == [1, 13, 28]
+
+
+def test_ambiguous_dates_are_flagged():
+    parsed = validation.parse_csv_bytes(b"when,y\n01/02/2024,1\n03/04/2024,2\n05/06/2024,3\n", "d.csv")
+    _, _, issues = validation.profile_frame(parsed)
+    assert any(i["code"] == "ambiguous_date_format" for i in issues)
+
+
+def test_formatted_numbers_are_flagged():
+    """'$1,200' and '1,5' would silently become categories (audit A16)."""
+    parsed = validation.parse_csv_bytes(("id,price\n" + "\n".join(f'{i},"${i},{200 + i}"' for i in range(1, 30))).encode(), "p.csv")
+    _, _, issues = validation.profile_frame(parsed)
+    assert any(i["code"] == "formatted_numbers" and i["column"] == "price" for i in issues)

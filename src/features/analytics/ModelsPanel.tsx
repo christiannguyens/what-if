@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRightLeft, CheckCircle2, Trash2, XCircle } from "lucide-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { analytics, AnalyticsError, METRIC_LABELS, type DatasetSummary, type EvaluateResponse, type MetricDict, type ModelRecord, type PredictResponse } from "../../services/analytics/analyticsClient";
+import { analytics, AnalyticsError, METRIC_LABELS, type BaselineComparison, type DatasetSummary, type EvaluateResponse, type MetricDict, type ModelRecord, type PredictResponse } from "../../services/analytics/analyticsClient";
 import { Button, IconButton } from "../../components/ui/Button";
 import { Badge, Callout, EmptyState, Panel } from "../../components/ui/Display";
 import { Input, Select } from "../../components/ui/Form";
@@ -15,6 +15,7 @@ import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 
 const NORMAL_Z80 = 1.2815515655446004;
+const NORMAL_Z95 = 1.959963984540054;
 
 function metricRows(m: MetricDict, b: MetricDict | undefined) {
   return Object.keys(METRIC_LABELS)
@@ -29,8 +30,10 @@ function fmtMetric(v: number | null, percent?: boolean) {
   return a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 10 ? v.toFixed(1) : v.toFixed(3);
 }
 
-function MetricsTable({ metrics, baseline, title }: { metrics: MetricDict; baseline?: MetricDict; title: string }) {
+function MetricsTable({ metrics, baseline, title, ci }: { metrics: MetricDict; baseline?: MetricDict; title: string; ci?: Record<string, [number | null, number | null]> }) {
   const rows = metricRows(metrics, baseline);
+  const seasonal = baseline && Object.keys(baseline).some((k) => k.startsWith("seasonal_naive_"));
+  const mapeExcluded = Number(metrics.mape_excluded ?? 0);
   return (
     <div>
       <p className="eyebrow mb-1.5">{title} <span className="num normal-case tracking-normal">n = {metrics.n ?? "—"}</span></p>
@@ -39,24 +42,56 @@ function MetricsTable({ metrics, baseline, title }: { metrics: MetricDict; basel
           <tr className="border-b border-line text-[11px] uppercase tracking-wider text-subtle">
             <th className="py-1.5 text-left font-medium">Metric</th>
             <th className="py-1.5 text-right font-medium">Model</th>
-            <th className="py-1.5 text-right font-medium">Baseline</th>
+            <th className="py-1.5 text-right font-medium">{seasonal ? "Naive" : "Baseline"}</th>
+            {seasonal && <th className="py-1.5 text-right font-medium">Seasonal naive</th>}
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => {
-            const better = r.baseline == null || r.key.startsWith("coverage") ? null : r.better === "lower" ? r.value < r.baseline : r.value > r.baseline;
+            const coverage = r.key.startsWith("coverage");
+            const better = r.baseline == null || coverage ? null : r.better === "lower" ? r.value < r.baseline : r.value > r.baseline;
+            const interval = ci?.[r.key];
+            const target = r.key === "coverage_80" ? 0.8 : r.key === "coverage_95" ? 0.95 : null;
             return (
               <tr key={r.key} className="border-b border-line/60 last:border-0">
                 <td className="py-1.5 text-muted">{r.label}</td>
-                <td className={cn("num py-1.5 text-right", better === true ? "text-good" : better === false ? "text-warn" : "text-fg")}>{fmtMetric(r.value, r.percent)}</td>
-                <td className="num py-1.5 text-right text-subtle">{r.key.startsWith("coverage") ? "—" : fmtMetric(r.baseline, r.percent)}</td>
+                <td className={cn("num py-1.5 text-right", better === true ? "text-good" : better === false ? "text-warn" : "text-fg")}>
+                  {coverage ? `${Math.round(r.value * 100)}%` : fmtMetric(r.value, r.percent)}
+                  {interval && interval[0] != null && interval[1] != null && (
+                    <span className="block text-[10px] text-subtle" title="95% bootstrap interval">{fmtMetric(interval[0], r.percent)} – {fmtMetric(interval[1], r.percent)}</span>
+                  )}
+                </td>
+                <td className="num py-1.5 text-right text-subtle">{target != null ? <span title="The rate the interval should reach, on average">target {target * 100}%</span> : fmtMetric(r.baseline, r.percent)}</td>
+                {seasonal && <td className="num py-1.5 text-right text-subtle">{coverage ? "—" : fmtMetric((baseline?.[`seasonal_naive_${r.key}`] as number | undefined) ?? null, r.percent)}</td>}
               </tr>
             );
           })}
         </tbody>
       </table>
+      {mapeExcluded > 0 && <p className="mt-1 text-[11px] text-subtle">MAPE skips {mapeExcluded} row(s) whose actual value is 0 (percentage error is undefined there).</p>}
     </div>
   );
+}
+
+const VERDICT_TEXT: Record<BaselineComparison["verdict"], string> = { better: "Better than baseline", inconclusive: "Not distinguishable from baseline", worse: "Worse than baseline" };
+
+function VerdictBadge({ model }: { model: ModelRecord }) {
+  const v = model.comparison?.verdict ?? (model.beats_baseline ? "better" : "inconclusive");
+  return (
+    <Badge tone={v === "better" ? "good" : "warn"}>
+      {v === "better" ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
+      {v === "better" ? "Better" : v === "worse" ? "Worse" : "Inconclusive"}
+    </Badge>
+  );
+}
+
+/** One sentence: model vs baseline, with the bootstrap interval of the difference. */
+function comparisonSentence(c: BaselineComparison | null | undefined): string | null {
+  if (!c) return null;
+  const label = METRIC_LABELS[c.metric]?.label ?? c.metric;
+  if (c.note && (c.ci_low == null || c.ci_high == null)) return `${VERDICT_TEXT[c.verdict]}. ${c.note}`;
+  if (c.difference == null || c.ci_low == null || c.ci_high == null) return VERDICT_TEXT[c.verdict] + ".";
+  return `${VERDICT_TEXT[c.verdict]} (${c.baseline}): ${label} ${fmtMetric(c.model_value)} vs ${fmtMetric(c.baseline_value)}. Improvement ${fmtMetric(c.difference)}, 95% interval ${fmtMetric(c.ci_low)} to ${fmtMetric(c.ci_high)} (${c.method}, ${c.n} test rows).`;
 }
 
 export function ModelsPanel({ models, datasets, focusId, onChanged, onTrain }: { models: ModelRecord[]; datasets: DatasetSummary[]; focusId: string | null; onChanged: () => Promise<void>; onTrain: () => void }) {
@@ -100,14 +135,20 @@ export function ModelsPanel({ models, datasets, focusId, onChanged, onTrain }: {
 }
 
 function ComparisonTable({ models, selectedId, onSelect, onDelete }: { models: ModelRecord[]; selectedId?: string; onSelect: (id: string) => void; onDelete: (m: ModelRecord) => void }) {
-  const primary = (m: ModelRecord) => (m.task === "classification" ? "accuracy" : "mae");
+  const primary = (m: ModelRecord) => (m.task === "classification" ? (m.comparison?.metric ?? "accuracy") : "mae");
+  const selected = models.find((m) => m.id === selectedId);
+  const sameRows = (m: ModelRecord) => Boolean(selected?.split_id && m.split_id === selected.split_id);
   return (
-    <Panel title="Model comparison" description="Held-out test metrics. Compare models only when they share a task, target and test data." bodyClassName="p-0">
+    <Panel
+      title="Model comparison"
+      description="Held-out test metrics. Metrics of different models are comparable only when they were scored on the same test rows: those rows are marked when you select a model."
+      bodyClassName="p-0"
+    >
       <div className="overflow-x-auto">
         <table className="w-full min-w-[760px] text-[13px]">
           <thead>
             <tr className="border-b border-line text-[11px] uppercase tracking-wider text-subtle">
-              {["Model", "Task · target", "Data", "Test metric", "Baseline", "vs baseline", "Created", ""].map((h, i) => (
+              {["Model", "Task · target", "Data", "Test metric", "Baseline", "vs baseline", "Test rows", ""].map((h, i) => (
                 <th key={i} className={cn("px-4 py-2 font-medium", i >= 3 && i <= 4 ? "text-right" : "text-left")}>{h}</th>
               ))}
             </tr>
@@ -127,8 +168,17 @@ function ComparisonTable({ models, selectedId, onSelect, onDelete }: { models: M
                   <td className="px-4 py-2.5"><ProvenanceTag p={m.data_provenance} /></td>
                   <td className="num px-4 py-2.5 text-right text-fg">{METRIC_LABELS[k].label} {fmtMetric(m.metrics.test[k] ?? null)}</td>
                   <td className="num px-4 py-2.5 text-right text-subtle">{fmtMetric(m.baseline_metrics.test[k] ?? null)}</td>
-                  <td className="px-4 py-2.5">{m.beats_baseline ? <Badge tone="good"><CheckCircle2 className="size-3" />Better</Badge> : <Badge tone="warn"><XCircle className="size-3" />Not better</Badge>}</td>
-                  <td className="px-4 py-2.5 text-xs text-subtle">{relativeTime(m.created_at)}</td>
+                  <td className="px-4 py-2.5" title={comparisonSentence(m.comparison) ?? undefined}><VerdictBadge model={m} /></td>
+                  <td className="px-4 py-2.5 text-xs text-subtle">
+                    {m.id === selectedId ? (
+                      <span className="text-muted">selected</span>
+                    ) : sameRows(m) ? (
+                      <span className="text-good" title="Scored on exactly the same test rows as the selected model">same as selected</span>
+                    ) : (
+                      <span title="Scored on different test rows: do not rank against the selected model">different</span>
+                    )}
+                    <span className="block">{relativeTime(m.created_at)}</span>
+                  </td>
                   <td className="px-2 py-2.5 text-right">
                     <IconButton
                       label={`Delete ${m.name} v${m.version}`}
@@ -158,7 +208,7 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
         title={
           <span className="flex flex-wrap items-center gap-2">
             {model.name} <span className="num text-xs font-normal text-subtle">v{model.version}</span> <ProvenanceTag p={model.data_provenance} />
-            {model.beats_baseline ? <Badge tone="good">Beats baseline</Badge> : <Badge tone="warn">Does not beat baseline</Badge>}
+            <VerdictBadge model={model} />
           </span>
         }
         description={
@@ -168,6 +218,7 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
         }
       >
         <div className="grid grid-cols-1 gap-6">
+          {comparisonSentence(model.comparison) && <p className="text-[13px] leading-relaxed text-muted">{comparisonSentence(model.comparison)}</p>}
           {model.limitations.length > 0 && (
             <Callout tone="warn" title="Limitations">
               <ul className="list-disc pl-4">
@@ -188,10 +239,13 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
           )}
           <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <MetricsTable title="Validation" metrics={model.metrics.validation} baseline={model.baseline_metrics.validation} />
-            <MetricsTable title="Test (held out, scored once)" metrics={model.metrics.test} baseline={model.baseline_metrics.test} />
+            <MetricsTable title="Test (held out, scored once)" metrics={model.metrics.test} baseline={model.baseline_metrics.test} ci={model.metric_ci?.test} />
           </div>
           {model.task !== "forecast" && model.features.length > 0 && (
-            <p className="text-xs text-subtle">Features: <span className="num text-muted">{model.features.join(", ")}</span></p>
+            <p className="text-xs text-subtle">Features: <span className="num text-muted">{model.features.join(", ")}</span>{model.target_unit && <> · target unit <span className="num text-muted">{model.target_unit}</span></>}</p>
+          )}
+          {model.task === "regression" && (
+            <p className="text-xs text-subtle">Prediction intervals cover the true value at their stated rate <em>on average</em> across cases similar to the validation data, not for every individual case.</p>
           )}
         </div>
       </Panel>
@@ -258,7 +312,13 @@ function PredictPanel({ model }: { model: ModelRecord }) {
       const row: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(values)) {
         const t = v.trim();
-        row[k] = t === "" ? null : Number.isFinite(Number(t)) ? Number(t) : t;
+        const kind = model.feature_types?.[k];
+        if (t === "") row[k] = null;
+        else if (kind === "numeric" || kind === "integer") row[k] = Number.isFinite(Number(t)) ? Number(t) : t;
+        else if (kind === "boolean") row[k] = t === "true";
+        // Categories stay text: "01" and "1" are different codes.
+        else if (kind) row[k] = t;
+        else row[k] = Number.isFinite(Number(t)) ? Number(t) : t; // older models without feature types
       }
       setResult(await analytics.predict(model.id, [row]));
     } catch (e) {
@@ -276,12 +336,37 @@ function PredictPanel({ model }: { model: ModelRecord }) {
     <Panel title="Predict" description="Enter feature values for one case. Leave a field blank to let the model impute it (you'll see a warning).">
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {model.features.map((f) => (
-            <label key={f} className="grid grid-cols-1 gap-1">
-              <span className="num text-xs text-muted">{f}</span>
-              <Input value={values[f]} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />
-            </label>
-          ))}
+          {model.features.map((f) => {
+            const kind = model.feature_types?.[f];
+            const cats = model.feature_categories?.[f];
+            const set = (value: string) => setValues((v) => ({ ...v, [f]: value }));
+            return (
+              <label key={f} className="grid grid-cols-1 gap-1">
+                <span className="num text-xs text-muted">
+                  {f} {kind && <span className="text-subtle">· {kind === "integer" ? "number" : kind}</span>}
+                </span>
+                {kind === "boolean" ? (
+                  <Select value={values[f]} onChange={(e) => set(e.target.value)}>
+                    <option value="">(blank: impute)</option>
+                    <option value="true">yes / true</option>
+                    <option value="false">no / false</option>
+                  </Select>
+                ) : cats && cats.length > 0 ? (
+                  <Select value={values[f]} onChange={(e) => set(e.target.value)}>
+                    <option value="">(blank: impute)</option>
+                    {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </Select>
+                ) : (
+                  <Input
+                    type={kind === "numeric" || kind === "integer" ? "number" : kind === "datetime" ? "date" : "text"}
+                    inputMode={kind === "numeric" || kind === "integer" ? "decimal" : undefined}
+                    value={values[f]}
+                    onChange={(e) => set(e.target.value)}
+                  />
+                )}
+              </label>
+            );
+          })}
           <div className="sm:col-span-2 xl:col-span-3">
             <Button variant="primary" loading={busy} onClick={() => void run()}>Predict</Button>
           </div>
@@ -297,11 +382,14 @@ function PredictPanel({ model }: { model: ModelRecord }) {
               </div>
               {p.lower_80 != null && (
                 <dl className="grid grid-cols-2 gap-2 text-xs">
-                  <dt className="text-muted">80% interval</dt>
+                  <dt className="text-muted" title="Covers the true value 80% of the time on average, not for every case">80% interval (avg.)</dt>
                   <dd className="num text-right">{fmtMetric(p.lower_80)} – {fmtMetric(p.upper_80)}</dd>
-                  <dt className="text-muted">95% interval</dt>
+                  <dt className="text-muted" title="Covers the true value 95% of the time on average, not for every case">95% interval (avg.)</dt>
                   <dd className="num text-right">{fmtMetric(p.lower_95)} – {fmtMetric(p.upper_95)}</dd>
                 </dl>
+              )}
+              {p.probabilities && (
+                <p className="text-[11px] text-subtle">The model's probability estimates. They may be miscalibrated, especially with little training data.</p>
               )}
               {p.probabilities && (
                 <ul className="grid grid-cols-1 gap-1.5">
@@ -331,7 +419,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
         </div>
       </div>
       {p && typeof p.value === "number" && p.lower_80 != null && p.upper_80 != null && (
-        <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} warnings={result?.warnings ?? []} />
+        <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} lower95={p.lower_95} upper95={p.upper_95} warnings={result?.warnings ?? []} />
       )}
     </Panel>
   );
@@ -364,6 +452,8 @@ function LinkToScenarioDialog({
   value,
   lower80,
   upper80,
+  lower95,
+  upper95,
   warnings,
 }: {
   open: boolean;
@@ -372,6 +462,8 @@ function LinkToScenarioDialog({
   value: number;
   lower80: number;
   upper80: number;
+  lower95: number | null;
+  upper95: number | null;
   warnings: string[];
 }) {
   const { simulations, update } = useSimulations();
@@ -393,8 +485,12 @@ function LinkToScenarioDialog({
   const mean = value * factor;
   const lo = Math.max(0, lower80 * factor);
   const hi = Math.max(0, upper80 * factor);
-  // σ from the 80% interval's half-width (never rounded: a small σ stays small, not zero).
-  const sd = Math.max(1e-9, ((upper80 - lower80) * factor) / (2 * NORMAL_Z80));
+  // σ from whichever interval implies the wider spread: a Normal fitted to the
+  // 80% interval alone understates the tails when errors are heavy-tailed.
+  // Never rounded, so a small σ stays small rather than becoming zero.
+  const sd80 = (upper80 - lower80) / (2 * NORMAL_Z80);
+  const sd95 = lower95 != null && upper95 != null ? (upper95 - lower95) / (2 * NORMAL_Z95) : 0;
+  const sd = Math.max(1e-9, Math.max(sd80, sd95) * factor);
   const unitLabel = field === "time" ? (timeUnit === "months" ? "months" : `${timeUnit} → months`) : currency;
   const note = `${model.name} v${model.version} · 80% interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
   const counted = sim?.input.criteria.some((c) => c.kind === field) ?? false;
@@ -441,7 +537,7 @@ function LinkToScenarioDialog({
       open={open}
       onClose={onClose}
       title="Use prediction in a scenario"
-      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ derived from that interval, truncated at 0), labeled as a model output."
+      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ, truncated at 0), with σ taken from whichever of the 80% and 95% intervals implies more spread, labeled as a model output. The intervals hold on average, not for every case."
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -544,13 +640,21 @@ function EvaluatePanel({ model, datasets }: { model: ModelRecord; datasets: Data
         </label>
         <Button loading={busy} disabled={!datasetId} onClick={() => void run()}>Evaluate</Button>
       </div>
-      {datasetId === model.dataset_id && <p className="mt-2 text-xs text-warn">This is the training dataset. Evaluating on it measures in-sample fit, not generalization.</p>}
+      {datasetId === model.dataset_id && (
+        <p className="mt-2 text-xs text-warn">
+          {model.task === "forecast"
+            ? "This is the training dataset. Only observations after the training series can be scored."
+            : "This is the training dataset. Rows the model was trained on are excluded; any remaining rows are ones it did not see during fitting."}
+        </p>
+      )}
       {error && <Callout tone="bad" className="mt-3">{error}</Callout>}
       {result && (
         <div className="mt-4 grid gap-4">
           <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
             <ProvenanceTag p={result.dataset_provenance} /> {result.rows_evaluated.toLocaleString()} rows evaluated
+            {(result.rows_excluded_in_training ?? 0) > 0 && <span>· {result.rows_excluded_in_training!.toLocaleString()} excluded (used in training)</span>}
           </p>
+          {comparisonSentence(result.comparison) && <p className="text-[13px] text-muted">{comparisonSentence(result.comparison)}</p>}
           <MetricsTable title="Observed-outcome metrics" metrics={result.metrics} baseline={result.baseline_metrics} />
           {[...result.warnings, ...result.limitations].length > 0 && (
             <ul className="grid grid-cols-1 gap-1">

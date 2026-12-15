@@ -102,9 +102,11 @@ def test_full_workflow_upload_train_predict_evaluate_version(client):
     assert ev["metrics"]["mae"] < ev["baseline_metrics"]["mae"]
     assert not any("IN-SAMPLE" in w for w in ev["warnings"])
 
-    # In-sample evaluation is flagged loudly.
+    # Evaluating on the training file excludes the rows the model was trained on.
     ins = client.post(f"/models/{m1['id']}/evaluate", json={"dataset_id": ds["id"]}).json()
-    assert any("IN-SAMPLE" in w for w in ins["warnings"])
+    assert ins["rows_excluded_in_training"] > 0
+    assert ins["rows_evaluated"] == m1["split"]["test"]
+    assert any("Training rows are excluded" in w for w in ins["warnings"])
 
     assert client.delete(f"/models/{m2['id']}").json() == {"id": m2["id"], "deleted": True}
     _assert_error_shape(client.get(f"/models/{m2['id']}"), 404, "not_found")
@@ -269,3 +271,64 @@ def test_health_reports_storage_mode(monkeypatch, data_dir):
         assert c.get("/health").json()["storage"] == "persistent"
     with _app_client(monkeypatch, data_dir, ANALYTICS_EPHEMERAL_STORAGE="true") as c:
         assert c.get("/health").json()["storage"] == "ephemeral"
+
+
+def test_reencoded_training_file_is_not_evaluated_as_new_data(client):
+    """A CRLF copy of the training data differs byte-for-byte but not row-for-row (audit A6)."""
+    df = linear_frame(80, seed=4, noise=0.5)
+    ds = _upload(client, df, name="train").json()
+    m = client.post("/models/train", json={"dataset_id": ds["id"], "task": "regression", "target": "y",
+                                           "features": ["x1", "x2"], "algorithm": "linear"}).json()
+    crlf = df.to_csv(index=False, lineterminator="\r\n").encode() + b"\r\n"
+    copy = client.post("/datasets", files={"file": ("copy.csv", crlf, "text/csv")},
+                       data={"name": "copy", "provenance": "real", "source": "unit test"}).json()
+    ev = client.post(f"/models/{m['id']}/evaluate", json={"dataset_id": copy["id"]}).json()
+    assert ev["rows_excluded_in_training"] == m["split"]["train"] + m["split"]["validation"]
+    assert ev["rows_evaluated"] == m["split"]["test"]
+
+
+def test_synthetic_rows_cannot_be_reuploaded_as_real(client):
+    """Renaming a column and dropping a row must not launder synthetic data (audit A5)."""
+    df = linear_frame(60, seed=5)
+    assert _upload(client, df, name="gen", provenance="synthetic").status_code == 201
+    changed = df.iloc[1:].rename(columns={"x1": "feature_one"})
+    _assert_error_shape(_upload(client, changed, name="laundered"), 400, "provenance_conflict")
+
+
+def test_duplicates_stay_in_one_split_and_noise_is_not_called_better(client):
+    """Pure noise repeated 3 times: no leakage across splits, and no 'beats baseline' (audit A2, A3)."""
+    rng = np.random.default_rng(0)
+    base = pd.DataFrame({"a": rng.normal(size=60), "b": rng.normal(size=60), "y": rng.normal(size=60)})
+    df = pd.concat([base] * 3, ignore_index=True)
+    ds = _upload(client, df, name="noise x3").json()
+    m = client.post("/models/train", json={"dataset_id": ds["id"], "task": "regression", "target": "y",
+                                           "features": ["a", "b"], "algorithm": "random_forest"}).json()
+    assert m["duplicate_rows"] == 120
+    assert any("Copies were kept in the same split" in w for w in m["warnings"])
+    assert m["comparison"]["verdict"] in ("inconclusive", "worse")
+    assert m["beats_baseline"] is False
+    assert m["split_id"]
+
+
+def test_oversized_upload_is_refused_from_its_declared_length(client):
+    from app import config
+
+    resp = client.post(
+        "/datasets",
+        content=b"x" * 10,
+        headers={"content-length": str(config.MAX_UPLOAD_BYTES * 2), "content-type": "multipart/form-data; boundary=x"},
+    )
+    _assert_error_shape(resp, 413, "file_too_large")
+
+
+def test_training_is_one_job_at_a_time(client, monkeypatch):
+    from app.routers import models as models_router
+
+    assert models_router._TRAINING_SLOTS.acquire(blocking=False)
+    try:
+        ds = _upload(client, linear_frame(60, seed=1, noise=1.0)).json()
+        resp = client.post("/models/train", json={"dataset_id": ds["id"], "task": "regression", "target": "y",
+                                                  "features": ["x1", "x2"], "algorithm": "linear"})
+        _assert_error_shape(resp, 429, "busy")
+    finally:
+        models_router._TRAINING_SLOTS.release()

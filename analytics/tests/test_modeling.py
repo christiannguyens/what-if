@@ -154,3 +154,40 @@ def test_time_column_forces_chronological_split(make_dataset):
     )
     assert rec["split"]["strategy"] == "time"
     assert any("chronological" in w for w in rec["warnings"])
+
+
+def test_leakage_warning_for_rank_transform(make_dataset):
+    """A rank transform has modest linear correlation with a skewed target but determines it (audit A15)."""
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=150)
+    y = np.exp(2 * x) + rng.normal(0, 0.01, 150)
+    import pandas as pd
+
+    df = pd.DataFrame({"noise": rng.normal(size=150), "y_rank": pd.Series(y).rank().to_numpy(), "y": y})
+    ds = make_dataset(df)
+    rec = _train(dataset_id=ds, task="regression", target="y", features=["noise", "y_rank"], algorithm="ridge")
+    assert any("leakage" in w and "y_rank" in w for w in rec["warnings"])
+
+
+def test_leakage_warning_for_reencoded_multiclass(make_dataset):
+    rng = np.random.default_rng(4)
+    import pandas as pd
+
+    label = rng.choice(["red", "green", "blue"], 150)
+    code = pd.Series(label).map({"red": 7, "green": 3, "blue": 11}).to_numpy()
+    df = pd.DataFrame({"x": rng.normal(size=150), "code": code, "label": label})
+    ds = make_dataset(df)
+    rec = _train(dataset_id=ds, task="classification", target="label", features=["x", "code"], algorithm="logistic")
+    assert any("leakage" in w and "code" in w for w in rec["warnings"])
+
+
+def test_version_numbers_are_not_reused_after_delete(make_dataset):
+    from app.modeling import registry
+
+    ds = make_dataset(linear_frame(80, noise=1.0))
+    kw = dict(dataset_id=ds, task="regression", target="y", features=["x1", "x2"], algorithm="linear", name="fam")
+    v1 = _train(**kw)
+    v2 = _train(**kw)
+    registry.delete(v2["id"])
+    v3 = _train(**kw)
+    assert (v1["version"], v3["version"]) == (1, 3)

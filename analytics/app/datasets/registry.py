@@ -16,11 +16,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+import numpy as np
 import pandas as pd
 
 from .. import config
 from ..errors import APIError, not_found
-from . import validation
+from . import fingerprint, validation
 
 _LOCK = threading.RLock()
 _FRAME_CACHE: dict[str, tuple[str, validation.ParsedCSV]] = {}
@@ -84,6 +85,39 @@ def find_by_sha(sha: str) -> list[dict[str, Any]]:
     return [m for m in list_datasets() if m.get("sha256") == sha]
 
 
+# Share of an upload's rows that may match synthetic data before "real" is refused.
+SYNTHETIC_OVERLAP_REJECT = 0.5
+SYNTHETIC_OVERLAP_WARN = 0.1
+
+
+def fingerprints(dataset_id: str) -> np.ndarray:
+    """Column-order-insensitive row fingerprints, computed once and stored."""
+    path = _dir(dataset_id) / "rows.npy"
+    try:
+        return np.load(path)
+    except (OSError, ValueError):
+        pass
+    fp = fingerprint.row_fingerprints(load(dataset_id).raw)
+    try:
+        np.save(path, fp)
+    except OSError:
+        pass
+    return fp
+
+
+def _synthetic_overlap(fp: np.ndarray) -> list[tuple[dict[str, Any], float]]:
+    out = []
+    if len(fp) == 0:
+        return out
+    for m in list_datasets():
+        if m.get("provenance") != "synthetic":
+            continue
+        share = float(fingerprint.overlap(fp, fingerprints(m["id"])).mean())
+        if share > 0:
+            out.append((m, share))
+    return sorted(out, key=lambda x: -x[1])
+
+
 def public_summary(meta: dict[str, Any]) -> dict[str, Any]:
     keys = (
         "id", "name", "provenance", "source", "notes", "filename", "sha256",
@@ -107,6 +141,7 @@ def register(
     parsed = validation.parse_csv_bytes(raw_bytes, filename)
     dtypes, columns, issues = validation.profile_frame(parsed)
     sha = sha256_bytes(raw_bytes)
+    fp = fingerprint.row_fingerprints(parsed.frame)
 
     with _LOCK:
         same = find_by_sha(sha)
@@ -117,6 +152,29 @@ def register(
                 "This file is byte-identical to a dataset registered as synthetic; it cannot be declared real.",
                 {"matching_dataset_ids": [m["id"] for m in same]},
             )
+        if provenance == "real":
+            matches = _synthetic_overlap(fp)
+            worst = matches[0] if matches else None
+            if worst and worst[1] >= SYNTHETIC_OVERLAP_REJECT:
+                raise APIError(
+                    400,
+                    "provenance_conflict",
+                    f"{worst[1]:.0%} of these rows also appear in '{worst[0]['name']}', which is registered as "
+                    "synthetic. Data copied from a synthetic dataset cannot be declared real.",
+                    {"matching_dataset_ids": [m["id"] for m, _ in matches], "overlap": round(worst[1], 4)},
+                )
+            if worst and worst[1] >= SYNTHETIC_OVERLAP_WARN:
+                issues.insert(
+                    0,
+                    {
+                        "severity": "warning",
+                        "column": None,
+                        "code": "synthetic_overlap",
+                        "message": f"{worst[1]:.0%} of rows also appear in the synthetic dataset '{worst[0]['name']}'. "
+                        "Check that this file really contains observed data.",
+                        "count": int(round(worst[1] * len(fp))),
+                    },
+                )
         if same:
             issues.insert(
                 0,
@@ -133,6 +191,7 @@ def register(
         path = config.datasets_dir() / dataset_id
         path.mkdir(parents=True, exist_ok=False)
         (path / "original.csv").write_bytes(raw_bytes)
+        np.save(path / "rows.npy", fp)
         meta = {
             "id": dataset_id,
             "name": name,

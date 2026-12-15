@@ -55,6 +55,7 @@ def split_indices(
     seed: int = 42,
     times: Optional[Sequence] = None,
     stratify: Optional[Sequence] = None,
+    groups: Optional[Sequence] = None,
 ) -> SplitIndices:
     """Return positional indices for train / validation / test.
 
@@ -63,6 +64,9 @@ def split_indices(
       then validation, then test. No shuffling.
     * ``random``: seeded permutation. If ``stratify`` labels are given, each
       class is split proportionally so rare classes appear in training.
+    * ``groups`` (random only): rows sharing a group id (e.g. exact duplicates)
+      always land in the same split, so a test row is never also a training
+      row. Split sizes then match the requested fractions approximately.
     """
     n_train, n_val, n_test = split_sizes(n, validation, test)
 
@@ -76,6 +80,11 @@ def split_indices(
         )
 
     rng = np.random.default_rng(seed)
+    if groups is not None:
+        g = np.asarray(groups)
+        uniq, inverse = np.unique(g, return_inverse=True)
+        if len(uniq) < n:
+            return _group_split(inverse, len(uniq), n_val, n_test, rng)
     if stratify is None:
         perm = rng.permutation(n)
         return SplitIndices(
@@ -101,6 +110,34 @@ def split_indices(
         train=np.sort(np.asarray(tr, dtype=int)),
         validation=np.sort(np.asarray(va, dtype=int)),
         test=np.sort(np.asarray(te, dtype=int)),
+        strategy="random",
+    )
+
+
+def _group_split(inverse: np.ndarray, n_groups: int, n_val: int, n_test: int, rng: np.random.Generator) -> SplitIndices:
+    sizes = np.bincount(inverse, minlength=n_groups)
+    order = rng.permutation(n_groups)
+    assign = np.zeros(n_groups, dtype=int)  # 0 train, 1 validation, 2 test
+    filled_test = filled_val = 0
+    for k in order:
+        if filled_test < n_test:
+            assign[k] = 2
+            filled_test += sizes[k]
+        elif filled_val < n_val:
+            assign[k] = 1
+            filled_val += sizes[k]
+    if not (assign == 0).any() or not (assign == 1).any() or not (assign == 2).any():
+        raise bad_request(
+            "insufficient_rows",
+            f"Only {n_groups} distinct rows: too few to split into train, validation and test without "
+            "putting copies of the same row in more than one split.",
+            {"distinct_rows": int(n_groups)},
+        )
+    row_assign = assign[inverse]
+    return SplitIndices(
+        train=np.flatnonzero(row_assign == 0),
+        validation=np.flatnonzero(row_assign == 1),
+        test=np.flatnonzero(row_assign == 2),
         strategy="random",
     )
 

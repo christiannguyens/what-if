@@ -90,6 +90,24 @@ def create_app() -> FastAPI:
                     )
             return await call_next(request)
 
+    @app.middleware("http")
+    async def _limit_upload_size(request: Request, call_next):
+        # Reject an oversized upload from its declared Content-Length before the
+        # multipart body is read and spooled to disk (S4). The streaming check in
+        # the endpoint still catches bodies that misstate their length.
+        if request.method == "POST" and request.url.path.rstrip("/") == "/datasets":
+            declared = request.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > config.MAX_UPLOAD_BYTES + 64 * 1024:
+                return JSONResponse(
+                    status_code=413,
+                    content=error_body(
+                        "file_too_large",
+                        f"File exceeds the {config.MAX_UPLOAD_BYTES // (1024 * 1024)} MB upload limit.",
+                        {"max_bytes": config.MAX_UPLOAD_BYTES},
+                    ),
+                )
+        return await call_next(request)
+
     # Added after the origin check so CORS is the outermost layer and its
     # headers are present on every response, including the 403 above.
     app.add_middleware(

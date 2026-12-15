@@ -1,8 +1,10 @@
 """Versioned, file-backed model store.
 
 Layout: ``<data_dir>/models/<id>/model.joblib`` + ``metadata.json``.
-Models are grouped by ``name``; each new training run with the same name gets
-the next version number (v1, v2, ...). Versions are never overwritten.
+Models are grouped into families by ``name`` and ``task``; each new training
+run in a family gets the next version number (v1, v2, ...). The counter is
+stored in ``models/_versions.json``, so a deleted version's number is never
+reused. Versions are never overwritten.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import Any
 import joblib
 
 from .. import config
-from ..errors import not_found
+from ..errors import APIError, not_found
 
 _LOCK = threading.RLock()
 
@@ -27,6 +29,8 @@ RECORD_KEYS = (
     "id", "name", "version", "task", "algorithm", "target", "features", "time_column",
     "dataset_id", "dataset_name", "data_provenance", "created_at", "split", "metrics",
     "baseline_metrics", "beats_baseline", "warnings", "limitations", "forecast",
+    "target_unit", "baseline", "comparison", "metric_ci", "split_id", "duplicate_rows",
+    "feature_types", "feature_categories", "interval_widening",
 )
 
 
@@ -73,22 +77,54 @@ def load_artifact(model_id: str) -> dict[str, Any]:
 
 
 def public_record(meta: dict[str, Any]) -> dict[str, Any]:
-    return {k: meta.get(k) for k in RECORD_KEYS}
+    # Keys added later are absent from older models: leave them out so the
+    # response schema's defaults apply.
+    return {k: meta[k] for k in RECORD_KEYS if k in meta}
 
 
 def save(meta: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
     """Assign id + version, then persist artifact and metadata atomically-ish."""
     with _LOCK:
-        versions = [m.get("version", 0) for m in list_models() if m.get("name") == meta["name"]]
+        family = f"{meta.get('task', '')}:{meta['name']}"
+        counter_path = config.models_dir() / "_versions.json"
+        try:
+            counters = json.loads(counter_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            counters = {}
+        existing = [
+            m.get("version", 0) for m in list_models() if m.get("name") == meta["name"] and m.get("task") == meta.get("task")
+        ]
         meta = dict(meta)
         meta["id"] = uuid.uuid4().hex[:16]
-        meta["version"] = (max(versions) if versions else 0) + 1
+        meta["version"] = max([int(counters.get(family, 0))] + existing) + 1
+        counters[family] = meta["version"]
+        tmp_counter = counter_path.with_suffix(".tmp")
+        tmp_counter.write_text(json.dumps(counters, indent=2), encoding="utf-8")
+        tmp_counter.replace(counter_path)
         now = datetime.now(timezone.utc)
         meta["created_at"] = now.isoformat(timespec="milliseconds").replace("+00:00", "Z")
         meta["created_ns"] = time.time_ns()
+        used = sum(f.stat().st_size for f in config.models_dir().rglob("*") if f.is_file())
+        if used > config.MAX_STORAGE_BYTES:
+            raise APIError(
+                507,
+                "storage_full",
+                f"Model storage is full ({used // (1024 * 1024)} MB). Delete unused models and try again.",
+                {"used_bytes": used, "max_bytes": config.MAX_STORAGE_BYTES},
+            )
         path = config.models_dir() / meta["id"]
         path.mkdir(parents=True, exist_ok=False)
-        joblib.dump(artifact, path / "model.joblib")
+        joblib.dump(artifact, path / "model.joblib", compress=3)
+        size = (path / "model.joblib").stat().st_size
+        if size > config.MAX_MODEL_BYTES:
+            shutil.rmtree(path, ignore_errors=True)
+            raise APIError(
+                413,
+                "model_too_large",
+                f"The trained model is {size // (1024 * 1024)} MB, over the {config.MAX_MODEL_BYTES // (1024 * 1024)} MB "
+                "limit. Use fewer rows or a simpler algorithm.",
+                {"bytes": size},
+            )
         tmp = path / "metadata.json.tmp"
         tmp.write_text(json.dumps(meta, indent=2, default=str), encoding="utf-8")
         tmp.replace(path / "metadata.json")

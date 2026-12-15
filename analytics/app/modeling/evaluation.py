@@ -103,4 +103,8 @@ def forecast_metrics(y_true: Sequence[float], y_pred: Sequence[float]) -> dict:
     rmse = math.sqrt(float(np.mean(err**2)))
     nonzero = np.abs(y_true) > 1e-12
     mape = float(np.mean(np.abs(err[nonzero] / y_true[nonzero])) * 100.0) if nonzero.any() else None
-    return clean_dict({"n": n, "mae": mae, "rmse": rmse, "mape": mape})
+    out = {"n": n, "mae": mae, "rmse": rmse, "mape": mape}
+    if not nonzero.all():
+        # MAPE is undefined where the actual value is 0; say how many rows it skips.
+        out["mape_excluded"] = int(n - nonzero.sum())
+    return clean_dict(out)

@@ -132,6 +132,32 @@ export interface ModelRecord {
   warnings: string[];
   limitations: string[];
   forecast: { horizon: number; points: ForecastPoint[] } | null;
+  baseline?: string | null;
+  comparison?: BaselineComparison | null;
+  /** 95% bootstrap intervals for test metrics. */
+  metric_ci?: { test?: Record<string, [number | null, number | null]> } | null;
+  /** Models with the same split_id were scored on exactly the same test rows. */
+  split_id?: string | null;
+  duplicate_rows?: number | null;
+  feature_types?: Record<string, string>;
+  feature_categories?: Record<string, string[]>;
+  interval_widening?: Record<string, number> | null;
+}
+
+export interface BaselineComparison {
+  metric: string;
+  model_value: number | null;
+  baseline_value: number | null;
+  baseline: string;
+  difference: number | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  level: number;
+  n: number;
+  n_boot: number;
+  method: string;
+  verdict: "better" | "inconclusive" | "worse";
+  note: string | null;
 }
 
 export interface TrainRequest {
@@ -146,6 +172,7 @@ export interface TrainRequest {
   split: { validation: number; test: number; strategy: "random" | "time" };
   horizon: number;
   seasonal_period: number | null;
+  target_unit?: string | null;
 }
 
 export interface Prediction {
@@ -169,6 +196,8 @@ export interface EvaluateResponse {
   dataset_id: string;
   dataset_provenance: DataProvenance;
   rows_evaluated: number;
+  rows_excluded_in_training?: number;
+  comparison?: BaselineComparison | null;
   metrics: MetricDict;
   baseline_metrics: MetricDict;
   warnings: string[];

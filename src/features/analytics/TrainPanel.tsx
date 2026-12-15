@@ -23,12 +23,16 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
   const [test, setTest] = useState(0.15);
   const [horizon, setHorizon] = useState<number | null>(12);
   const [seasonal, setSeasonal] = useState<number | null>(null);
+  const [targetUnit, setTargetUnit] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AnalyticsError | null>(null);
 
   const columns = useMemo(() => dataset?.columns ?? [], [dataset]);
-  const numericCols = columns.filter((c) => c.dtype === "numeric" || c.dtype === "integer" || c.dtype === "boolean");
-  const timeCols = columns.filter((c) => c.dtype === "datetime");
+  const idLike = useMemo(() => new Set((dataset?.issues ?? []).filter((i) => i.code === "possible_id_column").map((i) => i.column)), [dataset]);
+  // Yes/no columns are classification targets, not regression targets.
+  const numericCols = columns.filter((c) => c.dtype === "numeric" || c.dtype === "integer");
+  // Forecasts need real dates; for a chronological split an integer year (or period number) works too.
+  const timeCols = columns.filter((c) => c.dtype === "datetime" || (task !== "forecast" && c.dtype === "integer"));
   const targetOptions = task === "classification" ? columns.filter((c) => c.unique >= 2 && c.unique <= 20) : numericCols;
 
   const chooseDataset = (id: string) => {
@@ -45,8 +49,9 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
   };
   const chooseTarget = (t: string) => {
     setTarget(t);
-    // Sensible default: every other usable column except time/ID-like ones.
-    setFeatures(columns.filter((c) => c.name !== t && c.dtype !== "datetime" && c.dtype !== "text" && c.unique < (dataset?.rows ?? Infinity)).map((c) => c.name));
+    // Sensible default: every other usable column except dates, free text and
+    // identifier-like columns. (A continuous measurement can be unique on every row.)
+    setFeatures(columns.filter((c) => c.name !== t && c.dtype !== "datetime" && c.dtype !== "text" && !idLike.has(c.name)).map((c) => c.name));
   };
 
   if (datasets.length === 0) return <EmptyState title="No datasets yet" description="Import a dataset first." />;
@@ -70,8 +75,19 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
         split: { validation, test, strategy: timeColumn ? "time" : "random" },
         horizon: horizon ?? 12,
         seasonal_period: seasonal,
+        target_unit: task === "classification" ? null : targetUnit.trim() || null,
       });
-      toast.push({ title: `Trained ${model.name} v${model.version}`, description: model.beats_baseline ? "Beats its baseline on the test set." : "Did not beat its baseline on the test set.", tone: model.beats_baseline ? "success" : "warn" });
+      const verdict = model.comparison?.verdict ?? (model.beats_baseline ? "better" : "inconclusive");
+      toast.push({
+        title: `Trained ${model.name} v${model.version}`,
+        description:
+          verdict === "better"
+            ? "Better than its baseline on the test set (95% interval excludes no difference)."
+            : verdict === "worse"
+              ? "Worse than its baseline on the test set."
+              : "The test set cannot tell it apart from its baseline.",
+        tone: verdict === "better" ? "success" : "warn",
+      });
       await onTrained(model);
     } catch (e) {
       setError(e instanceof AnalyticsError ? e : new AnalyticsError("unknown", "Training failed.", null));
@@ -170,6 +186,14 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
             </div>
           )}
 
+          {task !== "classification" && target && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+              <Field label="Unit of the target" optional hint="e.g. USD, months. Checked when a prediction is used in a scenario.">
+                {(p) => <Input {...p} value={targetUnit} maxLength={40} onChange={(e) => setTargetUnit(e.target.value)} placeholder="e.g. USD" />}
+              </Field>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
             <Field label="Validation share" hint="Used to select settings.">
               {(p) => <NumberInput {...p} min={0.05} max={0.45} step={0.05} value={validation} onChange={(v) => v != null && setValidation(Math.min(0.45, Math.max(0.05, v)))} />}
@@ -192,7 +216,7 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
           </div>
           {task === "forecast" && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-              <Field label="Seasonal period" optional hint="e.g. 12 for monthly data.">
+              <Field label="Seasonal period" optional hint="Blank: inferred from the dates (e.g. 12 for monthly).">
                 {(p) => <NumberInput {...p} min={2} max={366} value={seasonal} onChange={(v) => setSeasonal(v == null ? null : Math.round(v))} />}
               </Field>
               <Field label="Model name" optional className="sm:col-span-2">
@@ -227,8 +251,9 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
           <li>Data is split into train, validation and test sets. With a time column the split is chronological, with no shuffling.</li>
           <li>Preprocessing is fit on training rows only, so test data never leaks into the model.</li>
           <li>Settings are chosen on validation. The test set is scored once.</li>
-          <li>Metrics are reported next to a naive baseline (mean, majority class or last value).</li>
-          <li>Each training run of the same name creates a new version.</li>
+          <li>Metrics are reported next to a naive baseline (mean, class frequencies or last value). A bootstrap interval says whether the model is better, worse, or indistinguishable.</li>
+          <li>Repeated rows are kept together in one split, so the test set never contains a copy of a training row.</li>
+          <li>Each training run of the same name and task creates a new version.</li>
         </ol>
       </Panel>
     </div>

@@ -12,6 +12,7 @@ Order of operations for tabular models (leakage prevention):
 from __future__ import annotations
 
 import math
+import time
 import warnings as _warnings
 from typing import Any, Optional
 
@@ -27,7 +28,8 @@ from ..datasets import registry as dataset_registry
 from ..datasets import validation
 from ..errors import APIError, bad_request
 from ..schemas import TrainRequest
-from . import classification, evaluation, features, forecasting, regression, registry, splits, uncertainty
+from ..datasets import fingerprint
+from . import classification, comparison, evaluation, features, forecasting, regression, registry, splits, uncertainty
 
 SYNTHETIC_DISCLAIMER = (
     "Trained and evaluated on synthetic data. These metrics describe fit to generated data, "
@@ -159,7 +161,80 @@ def detect_leakage(
     return out
 
 
-def _base_limitations(task: str, provenance: str, n_test: int, beats: bool, strategy: str) -> list[str]:
+def single_feature_leakage(
+    X_tr: pd.DataFrame, y_tr: pd.Series, X_va: pd.DataFrame, y_va: pd.Series, kinds: dict[str, str], task: str,
+    skip: set[str],
+) -> list[str]:
+    """Flag a feature that predicts the target almost perfectly on its own.
+
+    Catches leaks the correlation check misses (a re-encoded class label, a
+    rank transform of the target): a small tree on the single feature, fitted
+    on training rows and scored on validation rows.
+    """
+    from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
+
+    if len(X_va) < 5:
+        return []
+    out = []
+    cap = 5000
+    Xt, yt = X_tr.iloc[:cap], y_tr.iloc[:cap]
+    for f, kind in kinds.items():
+        if f in skip:
+            continue
+        if task == "regression" and kind in features.NUMERIC_KINDS:
+            # A monotone transform of the target (e.g. its rank) has rank correlation ~1.
+            x = Xt[f].astype(float)
+            yy = pd.Series(np.asarray(yt, dtype=float), index=x.index)
+            ok = x.notna() & yy.notna()
+            if ok.sum() >= 10:
+                rho = x[ok].rank().corr(yy[ok].rank())
+                if rho is not None and math.isfinite(rho) and abs(rho) > config.LEAKAGE_CORR_THRESHOLD:
+                    out.append(
+                        f"Possible target leakage: feature '{f}' moves in lockstep with the target "
+                        f"(rank correlation {abs(rho):.3f} on the training split), as a transform of it would. "
+                        "Check that it is not derived from the outcome."
+                    )
+                    continue
+        est = DecisionTreeRegressor(max_depth=8, random_state=0) if task == "regression" else DecisionTreeClassifier(max_depth=8, random_state=0)
+        pipe = features.make_pipeline({f: kind}, est)
+        try:
+            with _warnings.catch_warnings():
+                _warnings.simplefilter("ignore")
+                pipe.fit(Xt[[f]], yt)
+                pred = pipe.predict(X_va[[f]])
+        except Exception:  # noqa: BLE001 - a screening check must never break training
+            continue
+        if task == "regression":
+            yv = np.asarray(y_va, dtype=float)
+            sst = float(np.sum((yv - yv.mean()) ** 2))
+            score = 1 - float(np.sum((yv - pred) ** 2)) / sst if sst > 0 else 0.0
+            if score > config.LEAKAGE_CORR_THRESHOLD:
+                out.append(
+                    f"Possible target leakage: feature '{f}' alone predicts the target almost perfectly "
+                    f"(validation R² {score:.3f}). Check that it is not derived from the outcome."
+                )
+        else:
+            yv = np.asarray(y_va, dtype=object).astype(str)
+            acc = float(np.mean(np.asarray(pred, dtype=object).astype(str) == yv))
+            majority = float(pd.Series(yv).value_counts(normalize=True).iloc[0])
+            if acc >= 0.99 and majority < 0.95:
+                out.append(
+                    f"Possible target leakage: feature '{f}' alone predicts the class almost perfectly "
+                    f"(validation accuracy {acc:.1%}). Check that it is not a re-encoding of the target."
+                )
+    return out
+
+
+def _split_id(dataset_sha: str, test_idx) -> str:
+    """Identifies the exact test rows, so only models scored on the same rows are compared."""
+    import hashlib
+
+    h = hashlib.sha256(dataset_sha.encode())
+    h.update(np.asarray(sorted(int(i) for i in test_idx), dtype=np.int64).tobytes())
+    return h.hexdigest()[:16]
+
+
+def _base_limitations(task: str, provenance: str, n_test: int, verdict: str, strategy: str) -> list[str]:
     lim: list[str] = []
     if provenance == "synthetic":
         lim.append(SYNTHETIC_DISCLAIMER)
@@ -195,10 +270,14 @@ def _base_limitations(task: str, provenance: str, n_test: int, beats: bool, stra
             "Forecasts assume historical patterns (trend, seasonality) continue; they cannot anticipate "
             "structural breaks or one-off events. Uncertainty grows with the horizon."
         )
-    if not beats:
+    if verdict == "worse":
         lim.append(
-            "The model did not beat the simple baseline on the test set; prefer the baseline or treat "
-            "these predictions with extra caution."
+            "The model did worse than the simple baseline on the test set; prefer the baseline."
+        )
+    elif verdict != "better":
+        lim.append(
+            "The test set cannot tell this model apart from the simple baseline (the 95% interval of the "
+            "difference includes zero); treat its predictions with extra caution."
         )
     return lim
 
@@ -228,6 +307,7 @@ def train(req: TrainRequest) -> dict[str, Any]:
         dataset_sha256=ds.meta["sha256"],
         data_provenance=ds.meta["provenance"],
         seed=req.seed,
+        target_unit=(req.target_unit or "").strip() or None,
         request=req.model_dump(),
         library_versions=library_versions(),
     )
@@ -318,6 +398,12 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
     X = features.prepare_X(typed, kinds)
     warnings += _feature_warnings(ds, feats, n)
 
+    # Rows that repeat another row's features and target. In a random split a
+    # copy in training and a copy in test would let the model "recall" the
+    # test answer, so copies are kept together in one split.
+    row_fp = fingerprint.row_fingerprints(raw, feats + [req.target])
+    n_duplicates = int(n - len(np.unique(row_fp)))
+
     split = splits.split_indices(
         n,
         req.split.validation,
@@ -326,8 +412,21 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
         req.seed,
         times=None if times is None else times.to_numpy(),
         stratify=y.to_numpy() if (task == "classification" and strategy == "random") else None,
+        groups=row_fp if (strategy == "random" and n_duplicates > 0) else None,
     )
     tr, va, te = split.train, split.validation, split.test
+    if n_duplicates:
+        if split.strategy == "random":
+            warnings.append(
+                f"{n_duplicates} row(s) repeat another row's features and target. Copies were kept in the same split, "
+                "so no test row also appears in training; split sizes are approximate."
+            )
+        else:
+            leaked = int(fingerprint.overlap(row_fp[te], row_fp[np.concatenate([tr, va])]).sum())
+            warnings.append(
+                f"{n_duplicates} row(s) repeat another row's features and target"
+                + (f"; {leaked} test row(s) also appear earlier in training, which flatters the test score." if leaked else ".")
+            )
     X_tr, X_va, X_te = X.iloc[tr], X.iloc[va], X.iloc[te]
     y_tr, y_va, y_te = y.iloc[tr], y.iloc[va], y.iloc[te]
 
@@ -340,14 +439,22 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
         if y_tr.nunique() < 2:
             raise bad_request("invalid_target", "The training split contains only one class.")
 
-    warnings += detect_leakage(X_tr, raw.iloc[tr], y_tr, raw[req.target].iloc[tr], kinds, task)
+    leaks = detect_leakage(X_tr, raw.iloc[tr], y_tr, raw[req.target].iloc[tr], kinds, task)
+    flagged = {f for f in kinds if any(f"'{f}'" in w for w in leaks)}
+    leaks += single_feature_leakage(X_tr, y_tr, X_va, y_va, kinds, task, flagged)
+    warnings += leaks
 
     # ---- candidate selection on validation
     module = regression if task == "regression" else classification
     cands = module.candidates(req.algorithm, req.seed, n)
     best = None
     convergence = False
+    started = time.monotonic()
+    skipped = 0
     for params, est in cands:
+        if best is not None and time.monotonic() - started > config.TRAIN_TIME_BUDGET_SECONDS:
+            skipped += 1
+            continue
         pipe = features.make_pipeline(kinds, clone(est))
         with _warnings.catch_warnings(record=True) as caught:
             _warnings.simplefilter("always", ConvergenceWarning)
@@ -368,6 +475,11 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
             best = (score, params, pipe, m)
     assert best is not None
     _, params, pipe, val_metrics = best
+    if skipped:
+        warnings.append(
+            f"The {config.TRAIN_TIME_BUDGET_SECONDS:.0f}-second training budget ran out; {skipped} candidate "
+            "configuration(s) were not tried."
+        )
     if convergence:
         warnings.append("The optimiser did not fully converge for at least one candidate; results may be suboptimal.")
 
@@ -378,6 +490,19 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
         if k in ("numeric", "integer") and X_tr[f].notna().any()
     }
     artifact["numeric_ranges"] = numeric_ranges
+    # Known values of each categorical feature, to match prediction inputs
+    # (case-insensitively) and flag values the model has never seen.
+    categories = {
+        f: sorted({str(v) for v in X_tr[f].dropna().tolist()})
+        for f, k in kinds.items()
+        if k not in features.NUMERIC_KINDS
+    }
+    artifact["categories"] = categories
+    artifact["train_fp"] = row_fp[np.concatenate([tr, va])]
+    artifact["fp_columns"] = feats + [req.target]
+    if task == "regression":
+        yv = np.asarray(y_tr, dtype=float)
+        artifact["target_stats"] = {"mean": float(np.mean(yv)), "std": float(np.std(yv))}
 
     # ---- test: evaluated once, with the selected model only
     if task == "regression":
@@ -391,28 +516,44 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
         test_metrics["coverage_95"] = evaluation.clean(np.mean(np.abs(yt - pred_te) <= widths["95"]))
         base_val = evaluation.regression_baseline(y_tr, y_va)
         base_te = evaluation.regression_baseline(y_tr, y_te)
-        beats = bool(
-            test_metrics["mae"] is not None
-            and base_te["mae"] is not None
-            and test_metrics["mae"] < base_te["mae"]
+        train_mean = float(np.mean(np.asarray(y_tr, dtype=float)))
+        verdict = comparison.paired_comparison(
+            comparison.absolute_errors(yt, pred_te),
+            comparison.absolute_errors(yt, np.full(len(yt), train_mean)),
+            metric="mae",
+            model_value=test_metrics["mae"],
+            baseline_value=base_te["mae"],
+            baseline="mean of training target",
+            seed=req.seed,
         )
+        metric_ci = comparison.regression_metric_ci(yt, pred_te, req.seed)
         artifact["conformal"] = widths
-        artifact["train_mean"] = float(np.mean(np.asarray(y_tr, dtype=float)))
+        artifact["train_mean"] = train_mean
     else:
         proba_te = pipe.predict_proba(X_te)
         test_metrics = evaluation.classification_metrics(y_te, pipe.predict(X_te), proba_te, pipe.classes_)
         base_val = evaluation.classification_baseline(y_tr, y_va)
         base_te = evaluation.classification_baseline(y_tr, y_te)
-        beats = bool(
-            test_metrics["accuracy"] is not None
-            and base_te["accuracy"] is not None
-            and test_metrics["accuracy"] > base_te["accuracy"]
-        )
         prior_classes, prior_probs, majority = evaluation.class_prior(y_tr)
+        yte = np.asarray(y_te, dtype=object).astype(str)
+        model_classes = [str(c) for c in pipe.classes_]
+        # Log loss, not accuracy: on imbalanced classes a real improvement in
+        # the predicted probabilities often leaves accuracy unchanged.
+        verdict = comparison.paired_comparison(
+            comparison.log_losses(yte, proba_te, model_classes),
+            comparison.log_losses(yte, np.tile(np.asarray(prior_probs, dtype=float), (len(yte), 1)), [str(c) for c in prior_classes]),
+            metric="log_loss",
+            model_value=test_metrics.get("log_loss"),
+            baseline_value=base_te.get("log_loss"),
+            baseline="class frequencies of training split",
+            seed=req.seed,
+        )
+        metric_ci = comparison.classification_metric_ci(yte, pipe.predict(X_te), proba_te, model_classes, req.seed)
         artifact["classes"] = [str(c) for c in pipe.classes_]
         artifact["prior"] = {"classes": prior_classes, "probs": prior_probs.tolist(), "majority": majority}
 
-    limitations = _base_limitations(task, ds.meta["provenance"], len(te), beats, split.strategy)
+    beats = verdict["verdict"] == "better"
+    limitations = _base_limitations(task, ds.meta["provenance"], len(te), verdict["verdict"], split.strategy)
     meta = {
         "features": feats,
         "feature_types": kinds,
@@ -426,8 +567,13 @@ def _train_tabular(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tup
         "split": split.sizes(),
         "metrics": {"validation": val_metrics, "test": test_metrics},
         "baseline_metrics": {"validation": base_val, "test": base_te},
-        "baseline": "mean of training target" if task == "regression" else "majority class of training split",
+        "baseline": "mean of training target" if task == "regression" else "class frequencies of training split",
         "beats_baseline": beats,
+        "comparison": verdict,
+        "metric_ci": {"test": metric_ci},
+        "split_id": _split_id(ds.meta["sha256"], te),
+        "duplicate_rows": n_duplicates,
+        "feature_categories": {f: v[:200] for f, v in categories.items()},
         "warnings": warnings,
         "limitations": limitations,
         "forecast": None,
@@ -489,6 +635,35 @@ def _interval_coverage(y: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, Op
     }
 
 
+def _interval_widening(actual: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, float]:
+    """Factor (>= 1) by which each interval must widen to cover the validation
+    errors at its nominal rate."""
+    out = {"80": 1.0, "95": 1.0}
+    err = np.abs(np.asarray(actual, dtype=float) - fc["mean"])
+    for level, q in (("80", 0.80), ("95", 0.95)):
+        half = (fc[f"upper_{level}"] - fc[f"lower_{level}"]) / 2
+        ok = np.isfinite(half) & (half > 0) & np.isfinite(err)
+        if ok.sum() >= 3:
+            out[level] = float(max(1.0, np.quantile(err[ok] / half[ok], q)))
+    return {k: round(v, 4) for k, v in out.items()}
+
+
+def _apply_widening(fc: dict[str, np.ndarray], widen: Optional[dict[str, float]]) -> dict[str, np.ndarray]:
+    if not widen:
+        return fc
+    out = dict(fc)
+    for level in ("80", "95"):
+        f = float(widen.get(level, 1.0))
+        if f > 1.0:
+            lo, hi = fc[f"lower_{level}"], fc[f"upper_{level}"]
+            out[f"lower_{level}"] = fc["mean"] - (fc["mean"] - lo) * f
+            out[f"upper_{level}"] = fc["mean"] + (hi - fc["mean"]) * f
+    # The 95% interval must still contain the (possibly widened) 80% interval.
+    out["lower_95"] = np.minimum(out["lower_95"], out["lower_80"])
+    out["upper_95"] = np.maximum(out["upper_95"], out["upper_80"])
+    return out
+
+
 def _baseline_forecast_metrics(fit_y: np.ndarray, actual: np.ndarray, period: Optional[int]) -> dict:
     out = evaluation.forecast_metrics(actual, forecasting.forecast(fit_y, {"method": "naive"}, len(actual))["mean"])
     if period and len(fit_y) > period:
@@ -524,6 +699,13 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
                 "seasonal_naive needs seasonal_period; it could not be inferred from the time column.",
             )
         warnings.append(f"seasonal_period was not given; inferred {period} from the data frequency ({freq}).")
+    elif period is None and req.algorithm in ("ets", "arima"):
+        period = forecasting.default_period(freq)
+        if period:
+            warnings.append(
+                f"seasonal_period was not given; seasonal configurations with period {period} (inferred from the "
+                f"data frequency, {freq}) were tried alongside non-seasonal ones."
+            )
 
     split = splits.split_indices(n, req.split.validation, req.split.test, "time", req.seed)
     n_tr, n_va = len(split.train), len(split.validation)
@@ -562,10 +744,19 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
         warnings.append(f"{failures} candidate configuration(s) failed to fit and were skipped.")
     _, spec, val_metrics, fc_va = best
     val_metrics = {**val_metrics, **_interval_coverage(y_va, fc_va)}
+    # Model-based intervals ignore the uncertainty of choosing among candidates
+    # and tend to under-cover. Widen them (never narrow) so the validation
+    # errors would have been covered at the nominal rates.
+    widen = _interval_widening(y_va, fc_va)
+    if widen["80"] > 1.0 or widen["95"] > 1.0:
+        warnings.append(
+            f"Prediction intervals were widened (80%: ×{widen['80']:.2f}, 95%: ×{widen['95']:.2f}) because the "
+            "model's own intervals under-covered the validation period."
+        )
 
     # ---- test once: refit the selected configuration on train+validation
     try:
-        fc_te = forecasting.forecast(y_trva, spec, len(y_te))
+        fc_te = _apply_widening(forecasting.forecast(y_trva, spec, len(y_te)), widen)
     except forecasting.ForecastFitError as exc:
         raise bad_request("fit_failed", f"Selected configuration failed on train+validation: {exc}") from exc
     test_metrics = {**evaluation.forecast_metrics(y_te, fc_te["mean"]), **_interval_coverage(y_te, fc_te)}
@@ -573,27 +764,47 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
     base_period = req.seasonal_period or (period if req.algorithm == "seasonal_naive" else None)
     base_val = _baseline_forecast_metrics(y_tr, y_va, base_period)
     base_te = _baseline_forecast_metrics(y_trva, y_te, base_period)
-    comparators = []
+    # Compare against the stronger of the applicable baselines, with a
+    # moving-block bootstrap (forecast errors are autocorrelated).
+    comparators: list[tuple[str, np.ndarray]] = []
     if req.algorithm != "naive":
-        comparators.append(base_te.get("mae"))
-    if req.algorithm != "seasonal_naive" and "seasonal_naive_mae" in base_te:
-        comparators.append(base_te.get("seasonal_naive_mae"))
-    comparators = [c for c in comparators if c is not None]
+        comparators.append(("naive (last value)", forecasting.forecast(y_trva, {"method": "naive"}, len(y_te))["mean"]))
+    if req.algorithm != "seasonal_naive" and base_period and len(y_trva) > base_period:
+        comparators.append((
+            f"seasonal naive (period {base_period})",
+            forecasting.forecast(y_trva, {"method": "seasonal_naive", "period": base_period}, len(y_te))["mean"],
+        ))
     if not comparators:
-        beats = False
-        warnings.append("The naive method is itself the baseline, so beats_baseline is false by definition.")
+        verdict = {
+            "metric": "mae", "model_value": test_metrics["mae"], "baseline_value": None, "baseline": "none",
+            "difference": None, "ci_low": None, "ci_high": None, "level": comparison.LEVEL, "n": int(len(y_te)),
+            "n_boot": 0, "method": "none", "verdict": "inconclusive",
+            "note": "The naive method is itself the baseline, so there is nothing simpler to compare against.",
+        }
     else:
-        beats = bool(test_metrics["mae"] is not None and test_metrics["mae"] < min(comparators))
+        name, base_mean = min(comparators, key=lambda c: float(np.mean(np.abs(y_te - c[1]))))
+        verdict = comparison.paired_comparison(
+            comparison.absolute_errors(y_te, fc_te["mean"]),
+            comparison.absolute_errors(y_te, base_mean),
+            metric="mae",
+            model_value=test_metrics["mae"],
+            baseline_value=evaluation.clean(float(np.mean(np.abs(y_te - base_mean)))),
+            baseline=name,
+            seed=req.seed,
+            block=comparison.block_length(len(y_te)),
+        )
+    beats = verdict["verdict"] == "better"
+    metric_ci = comparison.forecast_metric_ci(y_te, fc_te["mean"], req.seed)
 
     # ---- final forecast: selected configuration refitted on the full series
     try:
-        fc_full = forecasting.forecast(y, spec, req.horizon)
+        fc_full = _apply_widening(forecasting.forecast(y, spec, req.horizon), widen)
     except forecasting.ForecastFitError as exc:
         raise bad_request("fit_failed", f"Selected configuration failed on the full series: {exc}") from exc
     last = df["time"].iloc[-1]
     times = forecasting.future_times(last, freq, step, req.horizon)
 
-    limitations = _base_limitations("forecast", ds.meta["provenance"], len(y_te), beats, "time")
+    limitations = _base_limitations("forecast", ds.meta["provenance"], len(y_te), verdict["verdict"], "time")
     limitations.append(
         "Validation/test scores are multi-step forecasts from the end of the fitting window; the returned "
         "forecast is re-fitted on the full series with the selected configuration."
@@ -614,6 +825,10 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
         "baseline_metrics": {"validation": base_val, "test": base_te},
         "baseline": "naive (last value)" + (f" and seasonal naive (period {base_period})" if base_period else ""),
         "beats_baseline": beats,
+        "comparison": verdict,
+        "metric_ci": {"test": metric_ci},
+        "split_id": _split_id(ds.meta["sha256"], np.arange(n_tr + n_va, n)),
+        "interval_widening": widen,
         "warnings": warnings,
         "limitations": limitations,
         "forecast": {"horizon": req.horizon, "points": _points(times, fc_full)},
@@ -626,6 +841,7 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
         "freq": freq,
         "step_ns": int(step.value),
         "period": base_period,
+        "widen": widen,
     }
     return meta, artifact
 
@@ -635,7 +851,7 @@ def forecast_points(model_id: str, horizon: int) -> list[dict[str, Any]]:
     if meta["task"] != "forecast":
         raise bad_request("not_forecast_model", "Only forecast models support /forecast; use /predict instead.")
     art = registry.load_artifact(model_id)
-    fc = forecasting.forecast(art["y"], art["spec"], horizon)
+    fc = _apply_widening(forecasting.forecast(art["y"], art["spec"], horizon), art.get("widen"))
     last = pd.Timestamp(art["times"][-1])
     times = forecasting.future_times(last, art["freq"], pd.Timedelta(art["step_ns"], unit="ns"), horizon)
     return _points(times, fc)
@@ -652,6 +868,13 @@ def predict(model_id: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     kinds = art["kinds"]
     X, warnings = features.coerce_rows(rows, kinds)
     pipe = art["pipeline"]
+    warnings = _version_warnings(meta) + warnings
+    unseen = _match_categories(X, art.get("categories") or {})
+    if unseen:
+        warnings.append(
+            "Value(s) never seen in training are ignored by the model (treated as no category): "
+            + "; ".join(f"{f}: {', '.join(repr(v) for v in vals[:5])}" for f, vals in sorted(unseen.items()))
+        )
 
     out_of_range: dict[str, int] = {}
     for f, (lo, hi) in art.get("numeric_ranges", {}).items():
@@ -707,6 +930,45 @@ def predict(model_id: str, rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {"model_id": meta["id"], "version": meta["version"], "predictions": preds, "warnings": warnings}
 
 
+def _match_categories(X: pd.DataFrame, categories: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Map categorical inputs to the training spelling (case and surrounding
+    space ignored), in place. Returns the values that match nothing."""
+    unseen: dict[str, list[str]] = {}
+    for f, known in categories.items():
+        if f not in X.columns or not known:
+            continue
+        lookup = {k.strip().casefold(): k for k in known}
+        col = X[f]
+        out = []
+        for v in col.tolist():
+            if v is None or (isinstance(v, float) and math.isnan(v)):
+                out.append(v)
+                continue
+            hit = lookup.get(str(v).strip().casefold())
+            if hit is None:
+                unseen.setdefault(f, [])
+                if str(v) not in unseen[f]:
+                    unseen[f].append(str(v))
+                out.append(str(v))
+            else:
+                out.append(hit)
+        X[f] = pd.Series(out, index=X.index, dtype=object)
+    return unseen
+
+
+def _version_warnings(meta: dict[str, Any]) -> list[str]:
+    """Saved models depend on the library versions that pickled them."""
+    saved = meta.get("library_versions") or {}
+    now = library_versions()
+    changed = [f"{k} {saved[k]} → {now[k]}" for k in ("sklearn", "statsmodels") if k in saved and saved[k] != now.get(k)]
+    if not changed:
+        return []
+    return [
+        "This model was saved with different library versions (" + ", ".join(changed) + "). "
+        "Predictions may differ from when it was trained; retrain it to be sure."
+    ]
+
+
 # =========================================================================== external evaluation
 
 
@@ -718,7 +980,15 @@ def evaluate(model_id: str, dataset_id: str) -> dict[str, Any]:
     limitations: list[str] = []
 
     in_sample = ds.meta["sha256"] == meta.get("dataset_sha256")
-    if in_sample:
+    # Newer tabular models exclude their training rows by fingerprint (below),
+    # and forecasts only score observations after the training series.
+    row_checked = meta["task"] == "forecast" or art.get("train_fp") is not None
+    if in_sample and row_checked and meta["task"] != "forecast":
+        warnings.append(
+            "This is the dataset the model was trained on. Training rows are excluded, so the metrics come from the "
+            "rows it did not see during fitting."
+        )
+    elif in_sample:
         warnings.append(
             "IN-SAMPLE EVALUATION: this dataset is byte-identical to the training dataset. The model has already "
             "seen these rows, so these metrics are optimistic and say nothing about performance on new data."
@@ -741,10 +1011,12 @@ def evaluate(model_id: str, dataset_id: str) -> dict[str, Any]:
             {"missing": missing},
         )
 
+    meta = dict(meta)  # scratch keys below are not saved
     if meta["task"] == "forecast":
         rows, metrics, base = _evaluate_forecast(meta, art, ds, warnings)
     else:
         rows, metrics, base = _evaluate_tabular(meta, art, ds, warnings)
+    warnings[:0] = _version_warnings(meta)
 
     limitations.append(
         f"Metrics are based on {rows} observed outcome(s)"
@@ -759,6 +1031,8 @@ def evaluate(model_id: str, dataset_id: str) -> dict[str, Any]:
         "baseline_metrics": base,
         "warnings": warnings,
         "limitations": limitations,
+        "rows_excluded_in_training": int(meta.get("_excluded", 0)),
+        "comparison": meta.get("_comparison"),
     }
 
 
@@ -776,6 +1050,26 @@ def _evaluate_tabular(meta, art, ds, warnings) -> tuple[int, dict, dict]:
     y = y[keep].reset_index(drop=True)
     if len(y) == 0:
         raise bad_request("no_rows", "The evaluation dataset has no rows with an observed target value.")
+
+    # Rows the model was trained on say nothing about new data: drop them.
+    excluded = 0
+    if art.get("train_fp") is not None and all(c in raw.columns for c in art.get("fp_columns", [])):
+        seen = fingerprint.overlap(fingerprint.row_fingerprints(raw, art["fp_columns"]), art["train_fp"])
+        excluded = int(seen.sum())
+        if excluded == len(raw):
+            raise bad_request(
+                "in_sample",
+                "Every row of this dataset was used to train the model, so it cannot measure performance on new data.",
+                {"rows": excluded},
+            )
+        if excluded:
+            warnings.append(
+                f"Excluded {excluded} row(s) that the model was trained on; metrics use the remaining {len(raw) - excluded}."
+            )
+            raw = raw[~seen].reset_index(drop=True)
+            y = y[~seen].reset_index(drop=True)
+    meta["_excluded"] = excluded
+
     X, failures = features.frame_from_raw(raw, kinds)
     if failures:
         warnings.append(
@@ -785,6 +1079,37 @@ def _evaluate_tabular(meta, art, ds, warnings) -> tuple[int, dict, dict]:
     n_missing = int(X.isna().any(axis=1).sum())
     if n_missing:
         warnings.append(f"{n_missing} row(s) had missing feature values that were imputed.")
+    heavy = {f: float(X[f].isna().mean()) for f in kinds if float(X[f].isna().mean()) > 0.2}
+    if heavy:
+        warnings.append(
+            "UNRELIABLE: more than 20% of values are missing or unusable for "
+            + ", ".join(f"{f} ({share:.0%})" for f, share in sorted(heavy.items()))
+            + ". The model sees imputed training averages instead, so these metrics do not reflect how it would "
+            "perform on complete data. Check that the columns hold the same kind of values as in training."
+        )
+    outside = {}
+    for f, (lo, hi) in art.get("numeric_ranges", {}).items():
+        col = X[f].dropna()
+        if len(col):
+            share = float(((col < lo) | (col > hi)).mean())
+            if share > 0.2:
+                outside[f] = share
+    if outside:
+        warnings.append(
+            "Many values fall outside the training range (extrapolation): "
+            + ", ".join(f"{f} ({share:.0%})" for f, share in sorted(outside.items()))
+            + "."
+        )
+    stats = art.get("target_stats")
+    if meta["task"] == "regression" and stats and stats["std"] > 0 and len(y) >= 5:
+        yv = np.asarray(y, dtype=float)
+        shift = abs(float(np.mean(yv)) - stats["mean"]) / stats["std"]
+        ratio = float(np.std(yv)) / stats["std"] if stats["std"] else 1.0
+        if shift > 3 or ratio > 3 or (ratio > 0 and ratio < 1 / 3):
+            warnings.append(
+                f"The target '{target}' is on a different scale here (mean {np.mean(yv):.4g}, spread {np.std(yv):.4g}) "
+                f"than in training (mean {stats['mean']:.4g}, spread {stats['std']:.4g}). Check the unit before trusting these metrics."
+            )
     pipe = art["pipeline"]
     with _warnings.catch_warnings():
         _warnings.simplefilter("ignore")
@@ -796,6 +1121,12 @@ def _evaluate_tabular(meta, art, ds, warnings) -> tuple[int, dict, dict]:
             metrics["coverage_80"] = evaluation.clean(np.mean(np.abs(yt - pred) <= w["80"]))
             metrics["coverage_95"] = evaluation.clean(np.mean(np.abs(yt - pred) <= w["95"]))
             base = evaluation.regression_metrics(y, np.full(len(y), art["train_mean"]))
+            meta["_comparison"] = comparison.paired_comparison(
+                comparison.absolute_errors(yt, pred),
+                comparison.absolute_errors(yt, np.full(len(yt), art["train_mean"])),
+                metric="mae", model_value=metrics.get("mae"), baseline_value=base.get("mae"),
+                baseline="mean of training target", seed=int(meta.get("seed") or 0),
+            )
         else:
             proba = pipe.predict_proba(X)
             classes = [str(c) for c in pipe.classes_]
@@ -806,12 +1137,21 @@ def _evaluate_tabular(meta, art, ds, warnings) -> tuple[int, dict, dict]:
                 )
             metrics = evaluation.classification_metrics(y, pipe.predict(X), proba, classes)
             prior = art["prior"]
+            prior_proba = np.tile(np.asarray(prior["probs"]), (len(y), 1))
             base = evaluation.classification_metrics(
                 y,
                 np.full(len(y), prior["majority"], dtype=object),
-                np.tile(np.asarray(prior["probs"]), (len(y), 1)),
+                prior_proba,
                 prior["classes"],
             )
+            if not unseen:
+                ys = np.asarray(y, dtype=object).astype(str)
+                meta["_comparison"] = comparison.paired_comparison(
+                    comparison.log_losses(ys, proba, classes),
+                    comparison.log_losses(ys, prior_proba, [str(c) for c in prior["classes"]]),
+                    metric="log_loss", model_value=metrics.get("log_loss"), baseline_value=base.get("log_loss"),
+                    baseline="class frequencies of training split", seed=int(meta.get("seed") or 0),
+                )
     return int(len(y)), metrics, base
 
 

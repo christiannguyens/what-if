@@ -13,13 +13,21 @@ def candidates(algorithm: str, seed: int, n_rows: int) -> list[tuple[dict, objec
     if algorithm == "ridge":
         return [({"alpha": a}, Ridge(alpha=a)) for a in (0.1, 1.0, 10.0, 100.0)]
     if algorithm == "random_forest":
-        n_est = 200 if n_rows <= 20_000 else 100
+        # Bounded size and time on large data: fewer trees, each grown on a
+        # capped bootstrap sample with a minimum leaf size (a fully grown
+        # forest on 50k rows took ~12 s and ~74 MB on disk).
+        large = n_rows > 20_000
+        n_est = 100 if large else 200
+        max_samples = min(1.0, 20_000 / n_rows) if large else None
+        leaves = (5, 20) if large else (1, 5)
         return [
             (
-                {"n_estimators": n_est, "min_samples_leaf": leaf},
-                RandomForestRegressor(n_estimators=n_est, min_samples_leaf=leaf, random_state=seed, n_jobs=1),
+                {"n_estimators": n_est, "min_samples_leaf": leaf, "max_samples": max_samples},
+                RandomForestRegressor(
+                    n_estimators=n_est, min_samples_leaf=leaf, max_samples=max_samples, random_state=seed, n_jobs=1
+                ),
             )
-            for leaf in (1, 5)
+            for leaf in leaves
         ]
     if algorithm == "gradient_boosting":
         grid = [

@@ -34,6 +34,13 @@ MIN_ROWS_FORECAST = 24
 MAX_CLASSES = 20
 LEAKAGE_CORR_THRESHOLD = 0.98
 
+# Resource bounds (T14). Training runs one job at a time; candidates after the
+# time budget are skipped; saving is refused beyond the storage quota.
+MAX_CONCURRENT_TRAINING = int(os.environ.get("ANALYTICS_MAX_CONCURRENT_TRAINING", "1"))
+TRAIN_TIME_BUDGET_SECONDS = float(os.environ.get("ANALYTICS_TRAIN_TIME_BUDGET_SECONDS", "60"))
+MAX_MODEL_BYTES = int(os.environ.get("ANALYTICS_MAX_MODEL_MB", "50")) * 1024 * 1024
+MAX_STORAGE_BYTES = int(os.environ.get("ANALYTICS_MAX_STORAGE_MB", "500")) * 1024 * 1024
+
 
 def data_dir() -> Path:
     raw = os.environ.get("ANALYTICS_DATA_DIR")
