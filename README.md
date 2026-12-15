@@ -116,6 +116,16 @@ The browser tests:
 
 To use an already-installed Chromium instead of Playwright's download, set `CHROMIUM_PATH=/path/to/chrome`.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `main` and `build/**`, and on pull requests. It has three jobs:
+
+- **frontend:** type-check, lint, unit tests and production build.
+- **analytics:** the pytest suite.
+- **e2e:** starts the analytics service and the dev server, then runs the smoke, workflow and failure-mode suites in headless Chromium. Screenshots and server logs are uploaded as the `e2e-artifacts` artifact.
+
+CI is given no Anthropic credentials, and the tests never call Claude.
+
 ## How it works
 
 ### Scoring

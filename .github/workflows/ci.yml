@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "build/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Type-check, lint, unit tests, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  analytics:
+    name: Analytics service tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: analytics
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: analytics/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  e2e:
+    name: Browser end-to-end tests
+    needs: [frontend, analytics]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # No Anthropic credentials are provided. The tests use the offline template
+    # engine and intercept the AI endpoint, so they never call Claude.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: analytics/requirements.txt
+
+      - run: npm ci
+      - run: pip install -r analytics/requirements.txt
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Start analytics service and dev server
+        id: services
+        run: |
+          (cd analytics && nohup python -m uvicorn app.main:app --port 8000 > "$RUNNER_TEMP/analytics.log" 2>&1 &)
+          nohup npx vite --port 5173 --strictPort > "$RUNNER_TEMP/vite.log" 2>&1 &
+          for url in http://localhost:8000/health http://localhost:5173/; do
+            for _ in $(seq 1 60); do
+              curl -fsS "$url" > /dev/null 2>&1 && break
+              sleep 1
+            done
+            curl -fsS "$url" > /dev/null || { echo "::error::$url did not start"; exit 1; }
+          done
+
+      # Each suite runs even if an earlier one fails, as long as the servers started.
+      - name: Smoke test (every page at 375, 768 and 1440 px)
+        run: node e2e/smoke.mjs
+      - name: Workflow test
+        if: ${{ !cancelled() && steps.services.outcome == 'success' }}
+        run: node e2e/workflow.mjs
+      - name: Failure-mode tests
+        if: ${{ !cancelled() && steps.services.outcome == 'success' }}
+        run: node e2e/failures.mjs
+
+      - name: Collect server logs
+        if: ${{ always() }}
+        run: mkdir -p e2e/artifacts && cp "$RUNNER_TEMP"/*.log e2e/artifacts/ 2>/dev/null || true
+      - name: Upload screenshots and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-artifacts
+          path: e2e/artifacts/
+          if-no-files-found: ignore
+          retention-days: 7
