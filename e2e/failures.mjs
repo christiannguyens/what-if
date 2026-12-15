@@ -3,7 +3,7 @@
 //  1. Analytics service unreachable -> the page explains how to start it.
 //  2. AI endpoint errors mid-generation -> the wizard falls back to the
 //     template engine and says so.
-//  3. Corrupt local storage -> the app reports an error instead of crashing.
+//  3. Corrupt local storage -> the app sets it aside and says so instead of crashing.
 //
 // Usage: node e2e/failures.mjs [baseUrl]
 import { chromium } from "playwright";
@@ -55,7 +55,7 @@ await check("AI failure falls back to the template engine with a warning", async
   if (posts === 0) throw new Error("the AI endpoint was never called");
 });
 
-await check("corrupt local storage shows an error state, not a crash", async (page, context) => {
+await check("corrupt local storage is set aside with a notice, not a crash", async (page, context) => {
   await context.addInitScript(() => {
     localStorage.setItem("whatif.simulations.v1", "{not json");
     localStorage.setItem("whatif.seeded.v1", "1");
@@ -63,7 +63,9 @@ await check("corrupt local storage shows an error state, not a crash", async (pa
   await page.goto(BASE + "/app", { waitUntil: "networkidle" });
   const text = await page.locator("main").innerText();
   if (/Something went wrong/i.test(text)) throw new Error("fell through to the error boundary");
-  if (!/could not|couldn't|error|corrupt|unreadable/i.test(text)) throw new Error(`no error message shown: ${text.slice(0, 200)}`);
+  if (!/could not be shown/i.test(text)) throw new Error(`no notice shown: ${text.slice(0, 200)}`);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("whatif.quarantine.v1") ?? "[]"));
+  if (kept[0]?.data !== "{not json") throw new Error("the unreadable data was not kept");
 });
 
 await browser.close();

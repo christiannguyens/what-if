@@ -34,7 +34,7 @@ type TabKey = (typeof TABS)[number]["key"];
 
 export default function SimulationPage() {
   const { id } = useParams<{ id: string }>();
-  const { get, status, update, duplicate, remove, saveState, saveError } = useSimulations();
+  const { get, status, update, duplicate, remove, saveStatusOf } = useSimulations();
   const navigate = useNavigate();
   const toast = useToast();
   const { status: ai } = useAiStatus();
@@ -170,7 +170,7 @@ export default function SimulationPage() {
               <Badge title="Built by the offline template generator">Template</Badge>
             )}
             <span>Updated {relativeTime(sim.updatedAt)}</span>
-            <SaveIndicator state={saveState} error={saveError} />
+            {sim && <SaveIndicator {...saveStatusOf(sim.id)} />}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -286,9 +286,10 @@ export default function SimulationPage() {
   );
 }
 
-function SaveIndicator({ state, error }: { state: string; error: string | null }) {
+function SaveIndicator({ state, message }: { state: string; message?: string }) {
   if (state === "saving") return <span className="inline-flex items-center gap-1"><Loader2 className="size-3 animate-spin" />Saving</span>;
-  if (state === "error") return <span className="inline-flex items-center gap-1 text-bad" title={error ?? undefined}><CloudOff className="size-3" />Not saved</span>;
+  if (state === "error") return <span className="inline-flex items-center gap-1 text-bad" title={message}><CloudOff className="size-3" />Not saved</span>;
+  if (state === "conflict") return <span className="inline-flex items-center gap-1 text-warn" title={message}><CloudOff className="size-3" />Not saved · changed elsewhere</span>;
   if (state === "saved") return <span className="inline-flex items-center gap-1"><Check className="size-3" />Saved</span>;
   return null;
 }

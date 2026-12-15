@@ -375,7 +375,7 @@ Any of these can turn usage into charges.
 
 ## Adding Supabase later
 
-The app already supports Supabase sign-in and cloud sync (`supabase/migrations/0001_simulations.sql`, README). When you add it:
+The app already supports Supabase sign-in and cloud sync (`supabase/migrations/0001_simulations.sql` and `0002_simulation_revision.sql`, run in order; see the README). When you add it:
 
 1. **Keep AI on Vercel.** Setting `VITE_SUPABASE_URL` switches the AI endpoint to the Supabase Edge Function by default. To keep using Gemini through Vercel, also set `VITE_AI_ENDPOINT=/api/generate-scenarios`.
    If you do use the Edge Function (Claude, billed per request), it:

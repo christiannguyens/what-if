@@ -96,6 +96,10 @@ jobs:
         if: ${{ !cancelled() && steps.services.outcome == 'success' }}
         run: node e2e/failures.mjs
 
+      - name: Data-safety checks (two tabs, conflicts, failed saves)
+        if: ${{ !cancelled() && steps.services.outcome == 'success' }}
+        run: node e2e/datasafety.mjs
+
       # Production builds served by `vite preview`, as on Vercel but with no
       # backend: one default build, and one pointed at a fake analytics host
       # that e2e/production.mjs intercepts.

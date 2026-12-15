@@ -17,7 +17,7 @@ const ONBOARDING_KEY = "whatif.onboarding.dismissed";
 type SortKey = "updated" | "created" | "title";
 
 export function DashboardPage() {
-  const { status, error, simulations, reload, duplicate, remove, restoreSamples } = useSimulations();
+  const { status, error, simulations, reload, duplicate, remove, restoreSamples, storageIssues } = useSimulations();
   const toast = useToast();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
@@ -79,6 +79,17 @@ export function DashboardPage() {
           New simulation
         </Button>
       </div>
+
+      {status === "ready" && storageIssues.invalid + storageIssues.newer > 0 && (
+        <Callout
+          tone="warn"
+          className="mt-4"
+          title={`${storageIssues.invalid + storageIssues.newer} saved simulation${storageIssues.invalid + storageIssues.newer === 1 ? "" : "s"} could not be shown`}
+          action={<Link to="/app/settings" className="text-[13px] font-medium text-fg underline-offset-2 hover:underline">Details</Link>}
+        >
+          Nothing was deleted. Settings explains what happened and lets you download the data.
+        </Callout>
+      )}
 
       {showOnboarding && status === "ready" && (
         <section className="relative mt-6 overflow-hidden rounded-lg border border-line bg-surface" aria-label="Getting started">

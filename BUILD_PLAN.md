@@ -82,7 +82,7 @@ TESTING for D1, D2, D4 and D5 means the live services (Vercel, Render, a real Ge
 These items are implemented and type-checked, but parts of them need credentials this build did not use:
 
 - **M4.** The dev proxy's availability check (`GET`) was verified. No live generation request was sent, because the brief rules out spending money. The browser's fallback path was verified by intercepting the request and returning a 500 (`e2e/failures.mjs`). The Supabase Edge Function has not been deployed.
-- **M8, M16.** The local repository is covered end to end. The Supabase repository, magic-link sign-in and local-to-cloud copy have not been run against a real Supabase project. The migration (`supabase/migrations/0001_simulations.sql`) has not been applied anywhere.
+- **M8, M16.** The local repository is covered end to end. The Supabase repository, magic-link sign-in and local-to-cloud copy have not been run against a real Supabase project. The migrations (`supabase/migrations/0001_simulations.sql`, `0002_simulation_revision.sql`) have not been applied anywhere. The repository's revision checks and delete confirmation are unit-tested against an in-memory stand-in that applies the same row-level security.
 
 ## QA log (browser testing with Playwright and headless Chromium)
 

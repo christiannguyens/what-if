@@ -200,6 +200,12 @@ export interface AnalysisSettings {
 export interface Simulation {
   id: string;
   schemaVersion: 1;
+  /**
+   * Incremented by storage on every save. A save is refused when the stored
+   * revision differs from the one this tab loaded, so two tabs or devices
+   * cannot silently overwrite each other. Absent on never-saved objects.
+   */
+  revision?: number;
   title: string;
   createdAt: string;
   updatedAt: string;

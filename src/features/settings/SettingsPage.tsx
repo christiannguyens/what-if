@@ -10,6 +10,7 @@ import { Field, Input } from "../../components/ui/Form";
 import { ConfirmDialog } from "../../components/ui/Overlay";
 import { resolveEndpoint } from "../../services/ai/scenarioService";
 import { analyticsBaseUrl } from "../../services/analytics/analyticsClient";
+import { discardQuarantine, quarantinedEntries } from "../../services/storage/localRepository";
 
 export default function SettingsPage() {
   const auth = useAuth();
@@ -72,13 +73,13 @@ export default function SettingsPage() {
               </div>
             </div>
           )}
-          {sims.saveError && <Callout tone="bad" className="mt-3" title="Last save failed">{sims.saveError}</Callout>}
+          <StorageIssuesNote />
         </Panel>
 
         <Panel title="Account">
           {!auth.configured ? (
             <Callout tone="info" title="Cloud sync is not configured">
-              Set <code className="text-fg">VITE_SUPABASE_URL</code> and <code className="text-fg">VITE_SUPABASE_ANON_KEY</code> and run the SQL migration in <code className="text-fg">supabase/migrations</code> to enable magic-link sign-in. See the README.
+              Set <code className="text-fg">VITE_SUPABASE_URL</code> and <code className="text-fg">VITE_SUPABASE_ANON_KEY</code> and run the SQL migrations in <code className="text-fg">supabase/migrations</code> to enable magic-link sign-in. See the README.
             </Callout>
           ) : auth.user ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -129,7 +130,14 @@ export default function SettingsPage() {
 
         <Panel title="Data">
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => void sims.restoreSamples().then(() => toast.push({ title: "Sample simulations restored", tone: "success" }))}>
+            <Button
+              size="sm"
+              onClick={() =>
+                void sims.restoreSamples().then((n) =>
+                  toast.push({ title: n ? `Restored ${n} sample simulation${n === 1 ? "" : "s"}` : "All sample simulations are already here", tone: "success" }),
+                )
+              }
+            >
               Restore sample simulations
             </Button>
             <Button size="sm" variant="danger" icon={<Trash2 className="size-3.5" />} onClick={() => setConfirmClear(true)}>
@@ -150,6 +158,64 @@ export default function SettingsPage() {
         title="Delete all simulations stored in this browser?"
         description="This cannot be undone. Simulations synced to a cloud account are not affected."
         confirmLabel="Delete all"
+      />
+    </div>
+  );
+}
+
+/** Stored entries the app could not show: invalid ones (set aside, never deleted) and ones from a newer version. */
+function StorageIssuesNote() {
+  const { storageIssues, storage, reload } = useSimulations();
+  const toast = useToast();
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const { invalid, newer } = storageIssues;
+  if (!invalid && !newer) return null;
+
+  const download = () => {
+    const blob = new Blob([JSON.stringify(quarantinedEntries(), null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "whatif-unreadable-simulations.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="mt-3 grid gap-2">
+      {invalid > 0 && (
+        <Callout tone="warn" title={`${invalid} saved simulation${invalid === 1 ? "" : "s"} could not be read`}>
+          {storage === "local" ? (
+            <>
+              They were set aside, not deleted, so the rest of your simulations still load. You can download them to inspect or recover by hand.
+              <span className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" onClick={download}>Download unreadable data</Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmDiscard(true)}>Discard it</Button>
+              </span>
+            </>
+          ) : (
+            "They are left untouched in your account and hidden here."
+          )}
+        </Callout>
+      )}
+      {newer > 0 && (
+        <Callout tone="info" title={`${newer} simulation${newer === 1 ? " was" : "s were"} saved by a newer version of WHAT IF?`}>
+          {newer === 1 ? "It is" : "They are"} kept as-is and hidden here. Reload the page to get the latest version of the app.
+        </Callout>
+      )}
+      <ConfirmDialog
+        open={confirmDiscard}
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={async () => {
+          discardQuarantine();
+          setConfirmDiscard(false);
+          await reload();
+          toast.push({ title: "Unreadable data discarded", tone: "success" });
+        }}
+        title="Discard the unreadable data?"
+        description="This permanently deletes the entries that could not be read. Download them first if you might want them."
+        confirmLabel="Discard"
+        tone="danger"
       />
     </div>
   );

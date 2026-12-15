@@ -55,7 +55,7 @@ How the AI is used:
 
 ### Cloud sync with Supabase
 
-1. Create a Supabase project. In the SQL editor, run `supabase/migrations/0001_simulations.sql`. It creates the `simulations` table with row-level security, so users only see their own rows.
+1. Create a Supabase project. In the SQL editor, run the files in `supabase/migrations/` in order: `0001_simulations.sql` creates the `simulations` table with row-level security, so users only see their own rows; `0002_simulation_revision.sql` adds the `revision` column that stops two tabs or devices from silently overwriting each other. Saves fail until both have run.
 2. Enable email (magic link) sign-in under Authentication.
 3. In `.env`, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
 
@@ -186,6 +186,12 @@ Further safeguards:
 - **The template generator never rates your own options.** It doesn't know how good they are, so those ratings stay "missing" until you or Claude fill them in.
 - **Synthetic data is always labeled.** The bundled datasets are generated, not historical. Metrics on them describe fit to generated data, not real-world accuracy, and the UI says so wherever they appear. A synthetic sample cannot be re-uploaded as "real".
 - **Real-world accuracy has one source.** Only "Evaluate against observed outcomes", run on a real dataset, provides evidence of it.
+
+Your saved work is protected too:
+
+- **No silent overwrites.** Every save carries a revision number. If another tab or device changed or deleted a simulation since this tab loaded it, the save is refused and a banner asks which version to keep. Tabs that have no unsaved edits pick up each other's changes live.
+- **Save failures stay visible.** A failed save (for example, browser storage is full) keeps a banner on every page until it succeeds, and closing the page with unsaved edits asks for confirmation first.
+- **Nothing unreadable is deleted.** Stored simulations are validated when loaded. Entries that fail validation are moved aside (Settings lets you download or discard them), and entries saved by a newer version of the app are kept untouched.
 
 ## Project layout
 
