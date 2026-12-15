@@ -176,50 +176,60 @@ Scenario rules:
 - assessment: two or three balanced sentences on when this scenario tends to make sense and what would make it a poor fit. Do not declare a winner.
 - Use the currency the person used. Keep language plain, precise and calm.`;
 
+/**
+ * Neutralize anything in user text that looks like a tag, so a decision
+ * description cannot close or open the prompt's XML-like sections.
+ * Ordinary uses of "<" (e.g. "< 5 years") are left alone.
+ */
+export function neutralizeTags(text: string): string {
+  return text.replace(/<(?=\/?[A-Za-z_!?])/g, "‹");
+}
+
 export function buildUserPrompt(req: GenerationRequest): string {
+  const t = neutralizeTags;
   const d = req.decision;
   const c = d.constraints;
   const lines: string[] = [];
   lines.push(`<decision>`);
-  lines.push(`Title: ${d.title}`);
-  if (d.category) lines.push(`Category: ${d.category}`);
-  lines.push(`Situation: ${d.situation || "(not provided)"}`);
+  lines.push(`Title: ${t(d.title)}`);
+  if (d.category) lines.push(`Category: ${t(d.category)}`);
+  lines.push(`Situation: ${t(d.situation) || "(not provided)"}`);
   lines.push(`</decision>`);
 
   lines.push(`<options>`);
   if (d.options.length === 0) lines.push("(none provided)");
-  d.options.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` — ${o.description}` : ""}`));
+  d.options.forEach((o, i) => lines.push(`${i + 1}. ${t(o.label)}${o.description ? ` — ${t(o.description)}` : ""}`));
   lines.push(`</options>`);
 
   lines.push(`<goals>`);
   if (d.goals.length === 0) lines.push("(none provided)");
-  d.goals.forEach((g) => lines.push(`- ${g}`));
+  d.goals.forEach((g) => lines.push(`- ${t(g)}`));
   lines.push(`</goals>`);
 
   lines.push(`<constraints>`);
-  lines.push(`Budget: ${c.budget != null ? `${c.budget} ${c.currency}` : "(not provided)"}`);
+  lines.push(`Budget: ${c.budget != null ? `${c.budget} ${t(c.currency)}` : "(not provided)"}`);
   lines.push(`Time horizon: ${c.timeHorizonMonths != null ? `${c.timeHorizonMonths} months` : "(not provided)"}`);
   lines.push(`Available time: ${c.hoursPerWeek != null ? `${c.hoursPerWeek} hours/week` : "(not provided)"}`);
   lines.push(`Risk tolerance: ${c.riskTolerance}`);
-  c.other.forEach((o) => lines.push(`Other: ${o}`));
+  c.other.forEach((o) => lines.push(`Other: ${t(o)}`));
   lines.push(`</constraints>`);
 
   lines.push(`<criteria>`);
   d.criteria.forEach((cr) =>
-    lines.push(`- id="${cr.id}" name="${cr.name}" importance=${cr.weight}/100${cr.description ? ` — ${cr.description}` : ""}`),
+    lines.push(`- id="${t(cr.id)}" name="${t(cr.name)}" importance=${cr.weight}/100${cr.description ? ` — ${t(cr.description)}` : ""}`),
   );
   lines.push(`</criteria>`);
 
   if (req.otherScenarios.length > 0) {
     lines.push(`<existing_scenarios_to_stay_distinct_from>`);
-    req.otherScenarios.forEach((s) => lines.push(`- ${s.name}: ${s.summary}`));
+    req.otherScenarios.forEach((s) => lines.push(`- ${t(s.name)}: ${t(s.summary)}`));
     lines.push(`</existing_scenarios_to_stay_distinct_from>`);
   }
 
   lines.push(`<targets count="${req.targets.length}">`);
-  req.targets.forEach((t, i) => {
-    lines.push(`Scenario ${i + 1}: option=${t.optionLabel ? `"${t.optionLabel}"` : "null (design a distinct alternative)"}${t.name ? `, working name="${t.name}"` : ""}`);
-    t.userAssumptions.forEach((a) => lines.push(`  user assumption (keep verbatim): ${a}`));
+  req.targets.forEach((target, i) => {
+    lines.push(`Scenario ${i + 1}: option=${target.optionLabel ? `"${t(target.optionLabel)}"` : "null (design a distinct alternative)"}${target.name ? `, working name="${t(target.name)}"` : ""}`);
+    target.userAssumptions.forEach((a) => lines.push(`  user assumption (keep verbatim): ${t(a)}`));
   });
   lines.push(`</targets>`);
 

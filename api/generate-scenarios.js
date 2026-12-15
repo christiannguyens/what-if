@@ -134,42 +134,51 @@ Scenario rules:
 - benefits and drawbacks: 3-5 each, specific to this person. Risks: 2-4, each with a concrete mitigation.
 - assessment: two or three balanced sentences on when this scenario tends to make sense and what would make it a poor fit. Do not declare a winner.
 - Use the currency the person used. Keep language plain, precise and calm.`;
+/**
+* Neutralize anything in user text that looks like a tag, so a decision
+* description cannot close or open the prompt's XML-like sections.
+* Ordinary uses of "<" (e.g. "< 5 years") are left alone.
+*/
+function neutralizeTags(text) {
+	return text.replace(/<(?=\/?[A-Za-z_!?])/g, "‹");
+}
 function buildUserPrompt(req) {
+	const t = neutralizeTags;
 	const d = req.decision;
 	const c = d.constraints;
 	const lines = [];
 	lines.push(`<decision>`);
-	lines.push(`Title: ${d.title}`);
-	if (d.category) lines.push(`Category: ${d.category}`);
-	lines.push(`Situation: ${d.situation || "(not provided)"}`);
+	lines.push(`Title: ${t(d.title)}`);
+	if (d.category) lines.push(`Category: ${t(d.category)}`);
+	lines.push(`Situation: ${t(d.situation) || "(not provided)"}`);
 	lines.push(`</decision>`);
 	lines.push(`<options>`);
 	if (d.options.length === 0) lines.push("(none provided)");
-	d.options.forEach((o, i) => lines.push(`${i + 1}. ${o.label}${o.description ? ` — ${o.description}` : ""}`));
+	d.options.forEach((o, i) => lines.push(`${i + 1}. ${t(o.label)}${o.description ? ` — ${t(o.description)}` : ""}`));
 	lines.push(`</options>`);
 	lines.push(`<goals>`);
 	if (d.goals.length === 0) lines.push("(none provided)");
-	d.goals.forEach((g) => lines.push(`- ${g}`));
+	d.goals.forEach((g) => lines.push(`- ${t(g)}`));
 	lines.push(`</goals>`);
 	lines.push(`<constraints>`);
-	lines.push(`Budget: ${c.budget != null ? `${c.budget} ${c.currency}` : "(not provided)"}`);
+	lines.push(`Budget: ${c.budget != null ? `${c.budget} ${t(c.currency)}` : "(not provided)"}`);
 	lines.push(`Time horizon: ${c.timeHorizonMonths != null ? `${c.timeHorizonMonths} months` : "(not provided)"}`);
 	lines.push(`Available time: ${c.hoursPerWeek != null ? `${c.hoursPerWeek} hours/week` : "(not provided)"}`);
 	lines.push(`Risk tolerance: ${c.riskTolerance}`);
-	c.other.forEach((o) => lines.push(`Other: ${o}`));
+	c.other.forEach((o) => lines.push(`Other: ${t(o)}`));
 	lines.push(`</constraints>`);
 	lines.push(`<criteria>`);
-	d.criteria.forEach((cr) => lines.push(`- id="${cr.id}" name="${cr.name}" importance=${cr.weight}/100${cr.description ? ` — ${cr.description}` : ""}`));
+	d.criteria.forEach((cr) => lines.push(`- id="${t(cr.id)}" name="${t(cr.name)}" importance=${cr.weight}/100${cr.description ? ` — ${t(cr.description)}` : ""}`));
 	lines.push(`</criteria>`);
 	if (req.otherScenarios.length > 0) {
 		lines.push(`<existing_scenarios_to_stay_distinct_from>`);
-		req.otherScenarios.forEach((s) => lines.push(`- ${s.name}: ${s.summary}`));
+		req.otherScenarios.forEach((s) => lines.push(`- ${t(s.name)}: ${t(s.summary)}`));
 		lines.push(`</existing_scenarios_to_stay_distinct_from>`);
 	}
 	lines.push(`<targets count="${req.targets.length}">`);
-	req.targets.forEach((t, i) => {
-		lines.push(`Scenario ${i + 1}: option=${t.optionLabel ? `"${t.optionLabel}"` : "null (design a distinct alternative)"}${t.name ? `, working name="${t.name}"` : ""}`);
-		t.userAssumptions.forEach((a) => lines.push(`  user assumption (keep verbatim): ${a}`));
+	req.targets.forEach((target, i) => {
+		lines.push(`Scenario ${i + 1}: option=${target.optionLabel ? `"${t(target.optionLabel)}"` : "null (design a distinct alternative)"}${target.name ? `, working name="${t(target.name)}"` : ""}`);
+		target.userAssumptions.forEach((a) => lines.push(`  user assumption (keep verbatim): ${t(a)}`));
 	});
 	lines.push(`</targets>`);
 	lines.push(`Model ${req.targets.length === 1 ? "this one scenario" : `these ${req.targets.length} scenarios`} following the rules. Return only the structured result.`);
@@ -189,7 +198,7 @@ async function generateScenarios(client, body) {
 	try {
 		const response = await client.beta.messages.parse({
 			model: AI_MODEL,
-			max_tokens: 16e3,
+			max_tokens: req.mode === "single" ? 8e3 : 16e3,
 			betas: ["server-side-fallback-2026-07-01"],
 			fallbacks: "default",
 			output_config: {
@@ -217,9 +226,9 @@ async function generateScenarios(client, body) {
 	} catch (error) {
 		if (error instanceof Anthropic.RateLimitError) return fail$2("rate_limited", "The AI provider is rate limiting requests. Try again shortly.");
 		if (error instanceof Anthropic.AuthenticationError) return fail$2("not_configured", "The AI credentials on the server were rejected.");
-		if (error instanceof Anthropic.BadRequestError) return fail$2("upstream_error", `The AI provider rejected the request: ${error.message}`);
+		if (error instanceof Anthropic.BadRequestError) return fail$2("upstream_error", "The AI provider rejected the request (400).");
 		if (error instanceof Anthropic.APIError) return fail$2("upstream_error", `AI provider error${error.status ? ` (${error.status})` : ""}.`);
-		return fail$2("upstream_error", error instanceof Error ? error.message : "Unknown error.");
+		return fail$2("upstream_error", "The AI provider could not be reached.");
 	}
 }
 function fail$2(code, message) {
@@ -407,6 +416,43 @@ function createGeminiHealthCheck(client, model, now = Date.now) {
 	};
 }
 
+// supabase/functions/_shared/anthropicHealth.ts
+/**
+* Health check for Claude: one cached models.retrieve call (free, no tokens),
+* so "connected" means the server's credentials actually work.
+*/
+function createAnthropicHealthCheck(client, model, now = Date.now) {
+	let cached = null;
+	return async function health() {
+		if (cached && now() - cached.at < cached.ttl) return cached.value;
+		let value;
+		let ttl = 6e4;
+		try {
+			await client.models.retrieve(model);
+			value = {
+				available: true,
+				model,
+				provider: "anthropic"
+			};
+			ttl = 6e5;
+		} catch (error) {
+			const status = error instanceof Anthropic.APIError ? error.status : null;
+			value = {
+				available: false,
+				model: null,
+				provider: "anthropic",
+				reason: status === 401 || status === 403 ? "The Anthropic credentials on the server were rejected." : status === 404 ? `The Claude model "${model}" is not available to these credentials.` : status === 429 ? "Anthropic's rate limit was reached." : status == null && error instanceof Error && /api key|auth|credential/i.test(error.message) ? "No Anthropic credentials found. Set ANTHROPIC_API_KEY or run `ant auth login`." : "Anthropic could not be reached from the server."
+			};
+		}
+		cached = {
+			at: now(),
+			ttl,
+			value
+		};
+		return value;
+	};
+}
+
 // server/ai/provider.ts
 /**
 * Chooses the model provider for scenario generation from server-side
@@ -482,11 +528,7 @@ function resolveProvider(env, options = {}) {
 		provider: {
 			provider: "anthropic",
 			model: AI_MODEL,
-			health: async () => ({
-				available: true,
-				model: AI_MODEL,
-				provider: "anthropic"
-			}),
+			health: createAnthropicHealthCheck(options.anthropicHealthClient ?? client, AI_MODEL),
 			generate: (body) => generateScenarios(client, body)
 		}
 	};

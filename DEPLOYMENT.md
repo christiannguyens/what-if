@@ -378,6 +378,12 @@ Any of these can turn usage into charges.
 The app already supports Supabase sign-in and cloud sync (`supabase/migrations/0001_simulations.sql`, README). When you add it:
 
 1. **Keep AI on Vercel.** Setting `VITE_SUPABASE_URL` switches the AI endpoint to the Supabase Edge Function by default. To keep using Gemini through Vercel, also set `VITE_AI_ENDPOINT=/api/generate-scenarios`.
+   If you do use the Edge Function (Claude, billed per request), it:
+   - serves **signed-in users only**: the public anon key is rejected, so signed-out visitors see "Sign in to use AI generation";
+   - answers CORS only for origins in `AI_ALLOWED_ORIGINS` (`supabase secrets set AI_ALLOWED_ORIGINS=https://<your-app>`);
+   - limits each user and IP to `AI_RATE_LIMIT_PER_HOUR` requests (default 20, per function instance, best effort);
+   - caps output at 16,000 tokens (8,000 when regenerating one scenario).
+   Also set a monthly spend limit in the Anthropic Console.
 2. **Configure the redirect URLs.** In Supabase **Authentication → URL Configuration**:
    - set the Site URL to your Vercel URL;
    - add `https://<your-app>/app` to the redirect allow-list. The magic link returns to `/app`.

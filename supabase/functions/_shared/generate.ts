@@ -24,7 +24,9 @@ export async function generateScenarios(client: Anthropic, body: unknown): Promi
   try {
     const response = await client.beta.messages.parse({
       model: AI_MODEL,
-      max_tokens: 16000,
+      // One scenario needs far less room than three; a lower cap also limits
+      // what a single request can cost.
+      max_tokens: req.mode === "single" ? 8000 : 16000,
       // Server-side fallback: if the model declines, the API retries on a
       // fallback model inside the same call.
       betas: ["server-side-fallback-2026-07-01"],
@@ -62,13 +64,14 @@ export async function generateScenarios(client: Anthropic, body: unknown): Promi
     if (error instanceof Anthropic.AuthenticationError) {
       return fail("not_configured", "The AI credentials on the server were rejected.");
     }
+    // Fixed messages only: upstream error text can include request details.
     if (error instanceof Anthropic.BadRequestError) {
-      return fail("upstream_error", `The AI provider rejected the request: ${error.message}`);
+      return fail("upstream_error", "The AI provider rejected the request (400).");
     }
     if (error instanceof Anthropic.APIError) {
       return fail("upstream_error", `AI provider error${error.status ? ` (${error.status})` : ""}.`);
     }
-    return fail("upstream_error", error instanceof Error ? error.message : "Unknown error.");
+    return fail("upstream_error", "The AI provider could not be reached.");
   }
 }
 

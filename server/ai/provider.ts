@@ -15,6 +15,7 @@ import { GoogleGenAI } from "@google/genai";
 import { AI_MODEL, type AiProvider, type GenerationEnvelope, type HealthResponse } from "../../supabase/functions/_shared/contract.ts";
 import { generateScenarios as generateWithClaude } from "../../supabase/functions/_shared/generate.ts";
 import { DEFAULT_GEMINI_MODEL, createGeminiHealthCheck, generateWithGemini, type GeminiClient } from "./gemini.ts";
+import { createAnthropicHealthCheck, type AnthropicModelsClient } from "../../supabase/functions/_shared/anthropicHealth.ts";
 
 export interface ScenarioProvider {
   provider: AiProvider;
@@ -35,6 +36,8 @@ export interface ResolveOptions {
   allowAnthropicProfile?: boolean;
   /** For tests. */
   createGeminiClient?: (apiKey: string) => GeminiClient;
+  /** For tests: replaces the client used by the health check. */
+  anthropicHealthClient?: AnthropicModelsClient;
 }
 
 type Env = Record<string, string | undefined>;
@@ -92,7 +95,7 @@ export function resolveProvider(env: Env, options: ResolveOptions = {}): Provide
     provider: {
       provider: "anthropic",
       model: AI_MODEL,
-      health: async () => ({ available: true, model: AI_MODEL, provider: "anthropic" }),
+      health: createAnthropicHealthCheck(options.anthropicHealthClient ?? client, AI_MODEL),
       generate: (body) => generateWithClaude(client, body),
     },
   };

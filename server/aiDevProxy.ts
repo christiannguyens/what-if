@@ -50,6 +50,17 @@ export function aiDevProxy(env: Record<string, string>): Plugin {
     if (req.method !== "POST") {
       return send(405, { ok: false, error: { code: "invalid_request", message: "Method not allowed." } });
     }
+    // CSRF protection: another site open in the same browser must not be able
+    // to spend the developer's credits. Browsers send Origin on every POST, and
+    // a "simple" text/plain form post cannot set Content-Type: application/json.
+    const origin = req.headers.origin;
+    if (origin && !sameOrigin(origin, req.headers.host)) {
+      return send(403, { ok: false, error: { code: "invalid_request", message: "Cross-origin requests are not allowed." } });
+    }
+    const type = (req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+    if (type !== "application/json") {
+      return send(415, { ok: false, error: { code: "invalid_request", message: "Content-Type must be application/json." } });
+    }
     if (!p.ok) {
       return send(503, { ok: false, error: { code: "not_configured", message: p.reason } });
     }
@@ -66,6 +77,19 @@ export function aiDevProxy(env: Record<string, string>): Plugin {
       server_log(`[what-if ai] ${envelope.error.code}: ${envelope.error.message}`);
     }
     send(envelope.ok ? 200 : envelope.error.code === "invalid_request" ? 400 : 502, envelope);
+  }
+}
+
+export function sameOrigin(origin: string, host: string | undefined): boolean {
+  if (!host) return false;
+  try {
+    const o = new URL(origin);
+    if (o.host === host) return true;
+    // localhost and 127.0.0.1 name the same dev server.
+    const loopback = (h: string) => h.replace(/^(localhost|127\.0\.0\.1|\[::1\])/, "loopback");
+    return loopback(o.host) === loopback(host);
+  } catch {
+    return false;
   }
 }
 

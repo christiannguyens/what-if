@@ -42,7 +42,7 @@ Then restart `npm run dev`. The sidebar shows "Claude connected". Each generatio
 
 **In production on Vercel**, `api/generate-scenarios.js` serves the same endpoint (see DEPLOYMENT.md). It is bundled from `server/vercel/generate-scenarios.ts` by `npm run build:api`; rerun that and commit after changing `server/` or the shared contract. CI checks the bundle is current.
 
-**Alternatively, Supabase:** deploy the Claude-only Edge Function in `supabase/functions/generate-scenarios` (`supabase functions deploy generate-scenarios`, `supabase secrets set ANTHROPIC_API_KEY=...`). The browser calls it when `VITE_SUPABASE_URL` is set, unless `VITE_AI_ENDPOINT` overrides the URL.
+**Alternatively, Supabase:** deploy the Claude-only Edge Function in `supabase/functions/generate-scenarios` (`supabase functions deploy generate-scenarios`, `supabase secrets set ANTHROPIC_API_KEY=... AI_ALLOWED_ORIGINS=https://your-app`). It serves signed-in users only, with a per-user and per-IP hourly limit. The browser calls it when `VITE_SUPABASE_URL` is set, unless `VITE_AI_ENDPOINT` overrides the URL.
 
 How the AI is used:
 

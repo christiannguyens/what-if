@@ -29,4 +29,20 @@ describe("resolveProvider", () => {
     expect(resolveProvider({ GEMINI_API_KEY: "k", AI_DISABLED: "true" })).toMatchObject({ ok: false });
     expect(resolveProvider({ GEMINI_API_KEY: "k", VITE_AI_DISABLED: "true" })).toMatchObject({ ok: false });
   });
+
+  it("checks Claude credentials once, and caches the answer", async () => {
+    let calls = 0;
+    const ok = resolveProvider({ ANTHROPIC_API_KEY: "a" }, { anthropicHealthClient: { models: { retrieve: async () => { calls++; return {}; } } } });
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    expect(await ok.provider.health()).toMatchObject({ available: true, provider: "anthropic" });
+    await ok.provider.health();
+    expect(calls).toBe(1);
+
+    const bad = resolveProvider({ ANTHROPIC_API_KEY: "a" }, { anthropicHealthClient: { models: { retrieve: async () => { throw new Error("Could not resolve authentication method. Expected the apiKey to be set."); } } } });
+    if (!bad.ok) return;
+    const h = await bad.provider.health();
+    expect(h.available).toBe(false);
+    expect(h.reason).toMatch(/No Anthropic credentials/);
+  });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { aiProviderLabel, checkAiAvailability, type AiAvailability } from "../services/ai/scenarioService";
+import { useAuth } from "./AuthProvider";
 
 export type AiStatus = { state: "checking" } | ({ state: "ready" } & AiAvailability);
 
@@ -16,15 +17,23 @@ export function useAiStatus(): { status: AiStatus; refresh: () => void } {
     checkAiAvailability(force).then((a) => setStatus({ state: "ready", ...a }));
   }, []);
 
+  // Signing in or out can change availability (the Supabase endpoint needs a session).
+  const { user } = useAuth();
+  const userId = user?.id ?? null;
+  const [seenUser, setSeenUser] = useState(userId);
+
   useEffect(() => {
     let cancelled = false;
-    checkAiAvailability().then((a) => {
+    const force = userId !== seenUser;
+    if (force) setSeenUser(userId);
+    checkAiAvailability(force).then((a) => {
       if (!cancelled) setStatus({ state: "ready", ...a });
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   return { status, refresh: () => run(true) };
 }

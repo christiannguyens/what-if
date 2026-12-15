@@ -80,6 +80,10 @@ async function probe(): Promise<AiAvailability> {
   if (env.aiDisabled) return { available: false, reason: "AI generation is disabled (VITE_AI_DISABLED)." };
   const endpoint = resolveEndpoint();
   if (!endpoint) return { available: false, reason: "No AI endpoint is configured for this build." };
+  // The Supabase Edge Function only serves signed-in users.
+  if (supabaseConfigured && !env.aiEndpoint && !(await currentAccessToken())) {
+    return { available: false, reason: "Sign in to use AI generation." };
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
   try {
