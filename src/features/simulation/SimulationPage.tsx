@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, History, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
 import type { Simulation } from "../../types/domain";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { useToast } from "../../components/ui/Toast";
@@ -9,7 +9,9 @@ import { scoreSimulation } from "../../engine/scoring";
 import { generateAllScenarios, regenerateScenario } from "../../services/ai/scenarioService";
 import { Button } from "../../components/ui/Button";
 import { Badge, Callout, EmptyState, Skeleton } from "../../components/ui/Display";
-import { ConfirmDialog, Menu } from "../../components/ui/Overlay";
+import { ConfirmDialog, Dialog, Menu } from "../../components/ui/Overlay";
+import { restoreSnapshot, takeSnapshot } from "../../engine/history";
+import { uid } from "../../lib/id";
 import { cn } from "../../lib/cn";
 import { relativeTime } from "../../lib/format";
 import { OverviewTab } from "./OverviewTab";
@@ -46,6 +48,7 @@ export default function SimulationPage() {
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
 
   const report = useMemo(() => (sim ? scoreSimulation(sim) : null), [sim]);
   const aiAvailable = ai.state === "ready" && ai.available;
@@ -78,11 +81,19 @@ export default function SimulationPage() {
     setBusy("all");
     try {
       const outcome = await generateAllScenarios(sim.input, { useAi }, sim.scenarios);
-      mutate((s) => ({ ...s, scenarios: outcome.scenarios, generation: outcome.meta, isSample: false, analysis: s.analysis ? { ...s.analysis, overrides: {}, baselineScenarioId: null } : undefined }));
+      const snapId = uid();
+      mutate((s) => ({
+        ...takeSnapshot(s, "Before Regenerate all", snapId),
+        scenarios: outcome.scenarios,
+        generation: outcome.meta,
+        isSample: false,
+        analysis: s.analysis ? { ...s.analysis, overrides: {}, baselineScenarioId: null } : undefined,
+      }));
       toast.push({
         title: outcome.meta.engine === "ai" ? "Scenarios regenerated" : "Scenarios rebuilt with the template engine",
         description: outcome.meta.warnings[0] ?? (outcome.meta.engine === "ai" ? `Using ${outcome.meta.model}` : undefined),
         tone: outcome.meta.warnings.length ? "warn" : "success",
+        action: { label: "Undo", onClick: () => mutate((s) => restoreSnapshot(s, snapId)) },
       });
     } catch (e) {
       toast.push({ title: "Regeneration failed", description: e instanceof Error ? e.message : undefined, tone: "error" });
@@ -95,12 +106,19 @@ export default function SimulationPage() {
     setBusy(scenarioId);
     try {
       const { scenario, engine, warnings } = await regenerateScenario(sim, scenarioId, { useAi });
+      const snapId = uid();
+      const before = sim.scenarios.find((x) => x.id === scenarioId)?.name ?? "scenario";
       mutate((s) => ({
-        ...s,
+        ...takeSnapshot(s, `Before regenerating "${before}"`, snapId),
         scenarios: s.scenarios.map((x) => (x.id === scenarioId ? scenario : x)),
         generation: s.generation ? { ...s.generation, warnings: [...s.generation.warnings, ...warnings].slice(-5) } : s.generation,
       }));
-      toast.push({ title: `Regenerated "${scenario.name}"`, description: warnings[0] ?? (engine === "ai" ? "AI estimate with your assumptions kept" : "Template engine"), tone: warnings.length ? "warn" : "success" });
+      toast.push({
+        title: `Regenerated "${scenario.name}"`,
+        description: warnings[0] ?? (engine === "ai" ? "AI estimate with your assumptions kept" : "Template engine"),
+        tone: warnings.length ? "warn" : "success",
+        action: { label: "Undo", onClick: () => mutate((s) => restoreSnapshot(s, snapId)) },
+      });
     } catch (e) {
       toast.push({ title: "Regeneration failed", description: e instanceof Error ? e.message : undefined, tone: "error" });
     } finally {
@@ -186,6 +204,9 @@ export default function SimulationPage() {
             trigger={<MoreHorizontal className="size-4" />}
             items={[
               { label: "Duplicate", icon: <Copy />, onSelect: () => void onDuplicate() },
+              ...(sim.history?.length
+                ? [{ label: `Earlier versions (${sim.history.length})`, icon: <History />, onSelect: () => setShowHistory(true) }]
+                : []),
               { label: "Delete", icon: <Trash2 />, onSelect: () => setConfirmDelete(true), tone: "danger" },
             ]}
           />
@@ -239,7 +260,12 @@ export default function SimulationPage() {
         </div>
       </div>
 
-      <div className="mt-6" role="tabpanel" key={tab}>
+      {busy !== null && (
+        <p className="mt-4 text-xs text-muted" role="status">
+          Editing is paused while scenarios are regenerated, so nothing you type is overwritten.
+        </p>
+      )}
+      <div className="mt-6" role="tabpanel" key={tab} inert={busy !== null} aria-busy={busy !== null}>
         <div className="animate-rise">
           {tab === "overview" && <OverviewTab {...props} />}
           {tab === "scenarios" && <ScenariosTab {...props} />}
@@ -261,11 +287,35 @@ export default function SimulationPage() {
         secondary={aiAvailable ? { label: "Use template (offline)", onClick: () => void regenerateAll(false) } : undefined}
         description={
           <>
-            Scenario text, estimates and ratings will be replaced. Assumptions you wrote or verified are kept and passed to the generator. Monte Carlo overrides are reset.
+            Scenario text, estimates and ratings will be replaced. Assumptions you wrote or verified are kept and passed to the generator. Monte Carlo overrides are reset. The current scenarios are kept, so you can undo this from the notification or the ⋯ menu (Earlier versions).
             {!aiAvailable && " AI is unavailable, so the template generator will be used."}
           </>
         }
       />
+      <Dialog open={showHistory} onClose={() => setShowHistory(false)} title="Earlier versions" description="Scenario sets kept before they were replaced. Restoring one keeps the current set here too." size="md">
+        <ul className="grid gap-2">
+          {(sim.history ?? []).map((h) => (
+            <li key={h.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line px-3 py-2 text-[13px]">
+              <div className="min-w-0">
+                <p className="font-medium text-fg">{h.reason}</p>
+                <p className="text-xs text-muted">
+                  {relativeTime(h.takenAt)} · {h.scenarios.map((x) => x.name).join(" · ")}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  mutate((s) => restoreSnapshot(s, h.id));
+                  setShowHistory(false);
+                  toast.push({ title: "Earlier version restored", description: h.reason, tone: "success" });
+                }}
+              >
+                Restore
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
       <ConfirmDialog
         open={confirmDelete}
         onCancel={() => setConfirmDelete(false)}

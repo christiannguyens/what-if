@@ -4,6 +4,8 @@
 //  2. AI endpoint errors mid-generation -> the wizard falls back to the
 //     template engine and says so.
 //  3. Corrupt local storage -> the app sets it aside and says so instead of crashing.
+//  4. Leaving the wizard while generation runs cancels it: no simulation is
+//     created and you are not pulled back.
 //
 // Usage: node e2e/failures.mjs [baseUrl]
 import { chromium } from "playwright";
@@ -66,6 +68,34 @@ await check("corrupt local storage is set aside with a notice, not a crash", asy
   if (!/could not be shown/i.test(text)) throw new Error(`no notice shown: ${text.slice(0, 200)}`);
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("whatif.quarantine.v1") ?? "[]"));
   if (kept[0]?.data !== "{not json") throw new Error("the unreadable data was not kept");
+});
+
+await check("leaving the wizard cancels a running generation", async (page) => {
+  let aborted = false;
+  await page.route("**/api/generate-scenarios", (route) => {
+    if (route.request().method() === "GET") {
+      return route.fulfill({ json: { available: true, model: "gemini-test", provider: "gemini" } });
+    }
+    // Never answer: the request stays pending until the page aborts it.
+    page.on("requestfailed", (r) => {
+      if (r.url().includes("generate-scenarios")) aborted = true;
+    });
+  });
+  await page.goto(BASE + "/app/new", { waitUntil: "networkidle" });
+  const count = () => page.evaluate(() => JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]").length);
+  const before = await count();
+  await page.getByRole("button", { name: "Fill with an example" }).click();
+  for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByText("Gemini connected").first().waitFor();
+  await page.getByRole("radio", { name: /AI \(Gemini\)/ }).click();
+  await page.getByRole("button", { name: "Generate scenarios" }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole("link", { name: "Simulations" }).first().click();
+  await page.waitForURL(/\/app\/?$/);
+  await page.waitForTimeout(1500);
+  if (!/\/app\/?$/.test(new URL(page.url()).pathname)) throw new Error(`pulled back to ${page.url()}`);
+  if ((await count()) !== before) throw new Error("a simulation was created after leaving");
+  if (!aborted) throw new Error("the pending AI request was not aborted");
 });
 
 await browser.close();

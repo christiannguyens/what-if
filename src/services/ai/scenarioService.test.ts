@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { regenerateScenario, generateAllScenarios } from "./scenarioService";
+import { regenerateScenario, generateAllScenarios, GenerationCancelledError } from "./scenarioService";
 import { buildSampleSimulations } from "../../data/samples";
 import type { Simulation } from "../../types/domain";
 
@@ -25,5 +25,17 @@ describe("regeneration keeps user assumptions", () => {
     const sim = withUserAssumption(buildSampleSimulations()[0], "Partner can relocate in spring");
     const outcome = await generateAllScenarios(sim.input, { useAi: false }, sim.scenarios);
     expect(outcome.scenarios.flatMap((s) => s.assumptions.map((a) => a.text))).toContain("Partner can relocate in spring");
+  });
+});
+
+describe("cancellation", () => {
+  it("rejects instead of falling back to the template when cancelled", async () => {
+    const sim = buildSampleSimulations()[0];
+    const controller = new AbortController();
+    controller.abort();
+    await expect(generateAllScenarios(sim.input, { useAi: false, signal: controller.signal })).rejects.toBeInstanceOf(GenerationCancelledError);
+    await expect(regenerateScenario(sim, sim.scenarios[0].id, { useAi: false, signal: controller.signal })).rejects.toBeInstanceOf(
+      GenerationCancelledError,
+    );
   });
 });

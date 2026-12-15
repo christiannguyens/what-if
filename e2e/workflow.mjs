@@ -97,6 +97,24 @@ await step("add an assumption and regenerate keeps it", async () => {
   expect(kept, "user assumption was not preserved after regeneration");
 });
 
+await step("Regenerate all can be undone", async () => {
+  await page.goto(simUrl, { waitUntil: "networkidle" });
+  const idsOf = () =>
+    page.evaluate((id) => JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]").find((s) => s.id === id)?.scenarios.map((x) => x.id).join(","), simUrl.split("/").pop());
+  const before = await idsOf();
+  await page.getByRole("button", { name: "Regenerate all" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Use template \(offline\)|Rebuild with template/ }).click();
+  await page.getByText("Scenarios rebuilt with the template engine").waitFor();
+  await page.waitForTimeout(900);
+  expect((await idsOf()) !== before, "regeneration did not replace the scenarios");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForTimeout(900);
+  expect((await idsOf()) === before, "Undo did not restore the previous scenarios");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: /Earlier versions/ }).waitFor();
+  await page.keyboard.press("Escape");
+});
+
 await step("guided rating step names a leader once options are rated", async () => {
   await page.goto(simUrl, { waitUntil: "networkidle" });
   await page.getByText("Step 1 · Rate your options").waitFor();

@@ -381,6 +381,7 @@ export function SimulationsProvider({ children }: { children: ReactNode }) {
       copy.createdAt = copy.updatedAt = nowIso();
       copy.isSample = false;
       delete copy.revision;
+      delete copy.history; // snapshots refer to the original's scenario ids
       // Scenario ids must be unique per simulation; remap analysis overrides too.
       const idMap = new Map<string, string>();
       copy.scenarios = copy.scenarios.map((s) => {

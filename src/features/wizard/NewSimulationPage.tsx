@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, ArrowRight, Check, FileText, LayoutTemplate, Sparkles, Wand2 } from "lucide-react";
 import type { DecisionInput, Simulation } from "../../types/domain";
 import { emptyDecisionInput, defaultCriteria } from "../../engine/defaults";
 import { planTargets } from "../../engine/targets";
-import { generateAllScenarios } from "../../services/ai/scenarioService";
+import { generateAllScenarios, GenerationCancelledError } from "../../services/ai/scenarioService";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
 import { useToast } from "../../components/ui/Toast";
@@ -66,6 +66,10 @@ export default function NewSimulationPage() {
   const [engine, setEngine] = useState<"ai" | "template">("ai");
   const [generating, setGenerating] = useState(false);
   const [phase, setPhase] = useState(0);
+  // Leaving the page cancels a running generation, so it cannot create a
+  // simulation and pull you back here afterwards.
+  const generation = useRef<AbortController | null>(null);
+  useEffect(() => () => generation.current?.abort(), []);
 
   const aiAvailable = ai.state === "ready" && ai.available;
   useEffect(() => {
@@ -136,8 +140,12 @@ export default function NewSimulationPage() {
       constraints: { ...input.constraints, other: input.constraints.other.map((o) => o.trim()).filter(Boolean) },
       criteria: input.criteria.map((c) => ({ ...c, name: c.name.trim() })),
     };
+    generation.current?.abort();
+    const controller = new AbortController();
+    generation.current = controller;
     try {
-      const outcome = await generateAllScenarios(cleaned, { useAi: engine === "ai" });
+      const outcome = await generateAllScenarios(cleaned, { useAi: engine === "ai", signal: controller.signal });
+      if (controller.signal.aborted) return;
       const sim: Simulation = {
         id: uid(),
         schemaVersion: 1,
@@ -158,6 +166,7 @@ export default function NewSimulationPage() {
       }
       navigate(`/app/sim/${sim.id}`);
     } catch (err) {
+      if (err instanceof GenerationCancelledError || controller.signal.aborted) return;
       toast.push({ title: "Could not create the simulation", description: err instanceof Error ? err.message : "Unknown error", tone: "error" });
       setGenerating(false);
     }

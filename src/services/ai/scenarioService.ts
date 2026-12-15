@@ -33,6 +33,18 @@ export class AiGenerationError extends Error {
   }
 }
 
+/** Thrown when the caller cancelled generation (e.g. the user left the page). Never falls back to the template. */
+export class GenerationCancelledError extends Error {
+  constructor() {
+    super("Generation was cancelled.");
+    this.name = "GenerationCancelledError";
+  }
+}
+
+function throwIfCancelled(signal?: AbortSignal) {
+  if (signal?.aborted) throw new GenerationCancelledError();
+}
+
 export type AiAvailability =
   | { available: true; model: string; endpoint: string; provider?: AiProvider }
   | { available: false; reason: string };
@@ -144,9 +156,12 @@ function toRequest(
   return req;
 }
 
-async function callAi(endpoint: string, request: GenerationRequest) {
+async function callAi(endpoint: string, request: GenerationRequest, cancel?: AbortSignal) {
+  throwIfCancelled(cancel);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onCancel = () => controller.abort();
+  cancel?.addEventListener("abort", onCancel, { once: true });
   let res: Response;
   try {
     res = await fetch(endpoint, {
@@ -156,10 +171,12 @@ async function callAi(endpoint: string, request: GenerationRequest) {
       signal: controller.signal,
     });
   } catch {
+    throwIfCancelled(cancel);
     if (controller.signal.aborted) throw new AiGenerationError("timeout", "The AI request timed out.");
     throw new AiGenerationError("network", "The AI endpoint could not be reached.");
   } finally {
     clearTimeout(timer);
+    cancel?.removeEventListener("abort", onCancel);
   }
 
   let envelope: GenerationEnvelope;
@@ -190,6 +207,8 @@ export interface GenerationOutcome {
 export interface GenerateOptions {
   /** When false, skip AI entirely and use the template generator. */
   useAi: boolean;
+  /** Aborting it stops the request and rejects with GenerationCancelledError. */
+  signal?: AbortSignal;
 }
 
 /** Generate all three scenarios for a decision. Never throws for AI failures. */
@@ -211,7 +230,7 @@ export async function generateAllScenarios(
     if (availability.available) {
       try {
         const request = toRequest(input, targets, [], "all");
-        const { result, model, fallbackUsed } = await callAi(availability.endpoint, request);
+        const { result, model, fallbackUsed } = await callAi(availability.endpoint, request, options.signal);
         const scenarios = result.scenarios.map((ai, i) => normalizeAiScenario(ai, targets[i], input, warnings));
         if (fallbackUsed) warnings.push(`The primary model declined; a fallback model (${model}) produced these scenarios.`);
         return {
@@ -226,6 +245,7 @@ export async function generateAllScenarios(
           },
         };
       } catch (error) {
+        if (error instanceof GenerationCancelledError) throw error;
         warnings.push(`AI generation failed: ${describeError(error)} Template scenarios are shown instead.`);
       }
     } else {
@@ -233,6 +253,7 @@ export async function generateAllScenarios(
     }
   }
 
+  throwIfCancelled(options.signal);
   return {
     scenarios: generateTemplateScenarios(targets, input),
     meta: {
@@ -263,16 +284,18 @@ export async function regenerateScenario(
     if (availability.available) {
       try {
         const request = toRequest(simulation.input, [target], others, "single");
-        const { result } = await callAi(availability.endpoint, request);
+        const { result } = await callAi(availability.endpoint, request, options.signal);
         const scenario = normalizeAiScenario(result.scenarios[0], target, simulation.input, warnings);
         return { scenario: { ...scenario, id: current.id }, engine: "ai", warnings };
       } catch (error) {
+        if (error instanceof GenerationCancelledError) throw error;
         warnings.push(`AI regeneration failed: ${describeError(error)} The template generator was used instead.`);
       }
     } else {
       warnings.push(`AI unavailable: ${availability.reason}`);
     }
   }
+  throwIfCancelled(options.signal);
   const scenario = generateTemplateScenario(target, simulation.input);
   return { scenario: { ...scenario, id: current.id }, engine: "template", warnings };
 }

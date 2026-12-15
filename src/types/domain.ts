@@ -197,6 +197,17 @@ export interface AnalysisSettings {
   overrides: Record<string, DistributionOverride>;
 }
 
+/** A copy of the scenarios taken before they were replaced, so the change can be undone. */
+export interface ScenarioSnapshot {
+  id: string;
+  takenAt: string;
+  /** e.g. "Before Regenerate all". */
+  reason: string;
+  scenarios: Scenario[];
+  generation: GenerationMeta | null;
+  analysis?: AnalysisSettings;
+}
+
 export interface Simulation {
   id: string;
   schemaVersion: 1;
@@ -215,6 +226,8 @@ export interface Simulation {
   generation: GenerationMeta | null;
   /** Optional Monte Carlo settings; absent on simulations created before the analytics expansion. */
   analysis?: AnalysisSettings;
+  /** Earlier scenario sets, newest first (see engine/history.ts). */
+  history?: ScenarioSnapshot[];
 }
 
 export const SCENARIO_COUNT = 3;

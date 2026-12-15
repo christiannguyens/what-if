@@ -76,6 +76,24 @@ const analysis = z.looseObject({
   overrides: z.record(z.string(), z.looseObject({ distribution, source: provenance, note: z.string().optional() })),
 });
 
+const generation = z.looseObject({
+  engine: z.enum(["ai", "template", "sample"]),
+  model: z.string().nullable(),
+  generatedAt: z.string(),
+  caveats: z.array(z.string()),
+  missingInformation: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+
+const snapshot = z.looseObject({
+  id: z.string(),
+  takenAt: z.string(),
+  reason: z.string(),
+  scenarios: z.array(scenario),
+  generation: generation.nullable(),
+  analysis: analysis.optional(),
+});
+
 const simulation = z.looseObject({
   id: z.string().min(1),
   schemaVersion: z.literal(1),
@@ -101,17 +119,9 @@ const simulation = z.looseObject({
     criteria: z.array(criterion),
   }),
   scenarios: z.array(scenario),
-  generation: z
-    .looseObject({
-      engine: z.enum(["ai", "template", "sample"]),
-      model: z.string().nullable(),
-      generatedAt: z.string(),
-      caveats: z.array(z.string()),
-      missingInformation: z.array(z.string()),
-      warnings: z.array(z.string()),
-    })
-    .nullable(),
+  generation: generation.nullable(),
   analysis: analysis.optional(),
+  history: z.array(snapshot).optional(),
 });
 
 export type StoredEntry =
