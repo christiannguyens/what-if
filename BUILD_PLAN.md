@@ -18,46 +18,72 @@ Product decisions (from the initial interview):
 
 | ID | Task | Pri | Depends on | Acceptance criteria | Status |
 |---|---|---|---|---|---|
-| M1 | Project scaffold (Vite, React 19, TS, Tailwind 4, Recharts, Lucide, ESLint, Vitest) | P0 | — | `npm run dev`, `npm run build`, `npm run lint`, `npm test` all run | IN PROGRESS |
-| M2 | Domain types with provenance on every content field | P0 | M1 | All major structures typed in `src/types`; provenance enum covers user/ai/template/calculated/verified/sample/model | IN PROGRESS |
-| M3 | AI contract (Zod schema + prompts) shared by browser, dev proxy, Edge Function | P0 | M2 | Single source file; request validated client- and server-side; response validated twice | IN PROGRESS |
-| M4 | Claude dev proxy (Vite middleware) + Supabase Edge Function | P0 | M3 | `GET` reports availability without spending tokens; `POST` returns typed envelope; refusal/truncation/rate-limit mapped to error codes | IN PROGRESS |
-| M5 | Template generator (offline fallback, no fabricated facts) | P0 | M2 | Produces 3 scenarios from 0–3 options; user-defined options get *no* invented ratings; all output labeled `template` | IN PROGRESS |
-| M6 | AI output normalizer (clamp, repair, warn) | P0 | M3 | Out-of-range ratings clamped with warning; missing criteria → null rating; user assumptions preserved verbatim | IN PROGRESS |
-| M7 | Weighted scoring engine with uncertainty bands, flip-point sensitivity, pairwise tradeoffs, explanations | P0 | M2 | Unit tests: known weighted sums, missing-data handling, flip thresholds verified by recomputation | IN PROGRESS |
-| M8 | Storage repositories (local + Supabase) behind one interface | P0 | M2 | CRUD works in local mode; Supabase SQL migration with RLS provided | IN PROGRESS |
-| M9 | Sample simulations (clearly labeled) | P0 | M2 | Seeded on first run; badge "Sample"; caveat shown | IN PROGRESS |
-| M10 | Design system primitives (buttons, inputs, badges, provenance badge, panels, tabs, dialogs, toasts, empty/loading/error states) | P0 | M1 | Consistent tokens; keyboard accessible; no placeholder buttons | NOT STARTED |
-| M11 | Landing page with interactive preview driven by the real scoring engine | P0 | M7, M10 | Sliders change live ranking; CTA starts a simulation | NOT STARTED |
-| M12 | Dashboard: list, search, open, duplicate, delete (with confirm), empty state, onboarding panel | P0 | M8, M10 | All actions persist across reload | NOT STARTED |
-| M13 | New-simulation wizard (decision, situation, options, goals & criteria, constraints, review & generate) | P0 | M5, M10 | Step validation; generation loading state; AI failure falls back with visible warning | NOT STARTED |
-| M14 | Simulation workspace: Overview / Scenarios / Scoring / Visualize / Inputs tabs | P0 | M7, M13 | Edit any scenario field; edit assumptions and regenerate one or all; autosave indicator | NOT STARTED |
-| M15 | Charts: score ranking with uncertainty, criterion profile, rating dot plot, contributions matrix, priority breakdown, timeline, cost ranges, risk matrix; table view for each | P0 | M7 | Hover tooltips; legends; table toggle; responsive | NOT STARTED |
-| M16 | Settings: storage mode, AI status, Supabase sign-in, local→cloud copy, data reset | P1 | M8 | Works with and without Supabase env | NOT STARTED |
+| M1 | Project scaffold (Vite, React 19, TS, Tailwind 4, Recharts, Lucide, ESLint, Vitest) | P0 | — | `npm run dev`, `npm run build`, `npm run lint`, `npm test` all run | COMPLETE |
+| M2 | Domain types with provenance on every content field | P0 | M1 | All major structures typed in `src/types`; provenance enum covers user/ai/template/calculated/verified/sample/model | COMPLETE |
+| M3 | AI contract (Zod schema + prompts) shared by browser, dev proxy, Edge Function | P0 | M2 | Single source file; request validated client- and server-side; response validated twice | COMPLETE |
+| M4 | Claude dev proxy (Vite middleware) + Supabase Edge Function | P0 | M3 | `GET` reports availability without spending tokens; `POST` returns typed envelope; refusal/truncation/rate-limit mapped to error codes | TESTING |
+| M5 | Template generator (offline fallback, no fabricated facts) | P0 | M2 | Produces 3 scenarios from 0–3 options; user-defined options get *no* invented ratings; all output labeled `template` | COMPLETE |
+| M6 | AI output normalizer (clamp, repair, warn) | P0 | M3 | Out-of-range ratings clamped with warning; missing criteria → null rating; user assumptions preserved verbatim | COMPLETE |
+| M7 | Weighted scoring engine with uncertainty bands, flip-point sensitivity, pairwise tradeoffs, explanations | P0 | M2 | Unit tests: known weighted sums, missing-data handling, flip thresholds verified by recomputation | COMPLETE |
+| M8 | Storage repositories (local + Supabase) behind one interface | P0 | M2 | CRUD works in local mode; Supabase SQL migration with RLS provided | TESTING |
+| M9 | Sample simulations (clearly labeled) | P0 | M2 | Seeded on first run; badge "Sample"; caveat shown | COMPLETE |
+| M10 | Design system primitives (buttons, inputs, badges, provenance badge, panels, tabs, dialogs, toasts, empty/loading/error states) | P0 | M1 | Consistent tokens; keyboard accessible; no placeholder buttons | COMPLETE |
+| M11 | Landing page with interactive preview driven by the real scoring engine | P0 | M7, M10 | Sliders change live ranking; CTA starts a simulation | COMPLETE |
+| M12 | Dashboard: list, search, open, duplicate, delete (with confirm), empty state, onboarding panel | P0 | M8, M10 | All actions persist across reload | COMPLETE |
+| M13 | New-simulation wizard (decision, situation, options, goals & criteria, constraints, review & generate) | P0 | M5, M10 | Step validation; generation loading state; AI failure falls back with visible warning | COMPLETE |
+| M14 | Simulation workspace: Overview / Scenarios / Scoring / Visualize / Inputs tabs | P0 | M7, M13 | Edit any scenario field; edit assumptions and regenerate one or all; autosave indicator | COMPLETE |
+| M15 | Charts: score ranking with uncertainty, criterion profile, rating dot plot, contributions matrix, priority breakdown, timeline, cost ranges, risk matrix; table view for each | P0 | M7 | Hover tooltips; legends; table toggle; responsive | COMPLETE |
+| M16 | Settings: storage mode, AI status, Supabase sign-in, local→cloud copy, data reset | P1 | M8 | Works with and without Supabase env | TESTING |
 
 ## Phase 2 — Predictive analytics expansion
 
 | ID | Task | Pri | Depends on | Acceptance criteria | Status |
 |---|---|---|---|---|---|
-| A1 | Seeded PRNG + distributions (normal, uniform, triangular) | P1 | M2 | Same seed ⇒ identical draws; sample moments match analytic mean/variance within tolerance (unit tests) | NOT STARTED |
-| A2 | Monte Carlo engine over scenario variables (criterion ratings, weights optional, cost, duration) | P1 | A1, M7 | 1k–50k trials; per-scenario P10/P50/P90, mean, SD, histogram; P(rank 1); baseline vs alternative difference distribution; reproducible | NOT STARTED |
-| A3 | Sensitivity analysis: one-at-a-time tornado swings + rank-correlation importance from MC trials | P1 | A2 | Known-case tests (variable with zero spread has zero importance; dominant variable ranks first) | NOT STARTED |
-| A4 | Uncertainty editor: per-variable distribution type & parameters, reset to defaults | P1 | A2 | Edits persist on the simulation; rerun reflects edits | NOT STARTED |
-| A5 | Monte Carlo + Sensitivity tabs in the workspace (distribution histograms, fan of percentiles, win probability, tornado, importance bars, explanations) | P1 | A2–A4 | Interactive charts with tooltips and table views | NOT STARTED |
-| A6 | FastAPI analytics service: dataset import/validation, provenance tracking | P1 | — | pytest green; malformed rows/missing values reported; provenance required | IN PROGRESS |
-| A7 | Models: regression, classification, forecasting; leakage-safe splits; versioning | P1 | A6 | pytest known cases (exact linear fit, separable classes, naive forecast on constant series) | IN PROGRESS |
-| A8 | Evaluation: MAE/RMSE/R², accuracy/F1, baselines, conformal intervals, evaluation against observed outcomes | P1 | A7 | Synthetic-data disclaimer always present when applicable | IN PROGRESS |
-| A9 | Predictive Analytics section in the app (service status, datasets, import, train, compare models, predict, evaluate) | P1 | A6–A8 | Graceful offline state when the service isn't running | NOT STARTED |
-| A10 | Link models into scenarios: use a model prediction interval as a scenario's cost/duration distribution (provenance `model`) | P2 | A2, A9 | Value carries model name, version and data provenance | NOT STARTED |
+| A1 | Seeded PRNG + distributions (normal, uniform, triangular) | P1 | M2 | Same seed ⇒ identical draws; sample moments match analytic mean/variance within tolerance (unit tests) | COMPLETE |
+| A2 | Monte Carlo engine over scenario variables (criterion ratings, weights optional, cost, duration) | P1 | A1, M7 | 1k–50k trials; per-scenario P10/P50/P90, mean, SD, histogram; P(rank 1); baseline vs alternative difference distribution; reproducible | COMPLETE |
+| A3 | Sensitivity analysis: one-at-a-time tornado swings + rank-correlation importance from MC trials | P1 | A2 | Known-case tests (variable with zero spread has zero importance; dominant variable ranks first) | COMPLETE |
+| A4 | Uncertainty editor: per-variable distribution type & parameters, reset to defaults | P1 | A2 | Edits persist on the simulation; rerun reflects edits | COMPLETE |
+| A5 | Monte Carlo + Sensitivity tabs in the workspace (distribution histograms, fan of percentiles, win probability, tornado, importance bars, explanations) | P1 | A2–A4 | Interactive charts with tooltips and table views | COMPLETE |
+| A6 | FastAPI analytics service: dataset import/validation, provenance tracking | P1 | — | pytest green; malformed rows/missing values reported; provenance required | COMPLETE |
+| A7 | Models: regression, classification, forecasting; leakage-safe splits; versioning | P1 | A6 | pytest known cases (exact linear fit, separable classes, naive forecast on constant series) | COMPLETE |
+| A8 | Evaluation: MAE/RMSE/R², accuracy/F1, baselines, conformal intervals, evaluation against observed outcomes | P1 | A7 | Synthetic-data disclaimer always present when applicable | COMPLETE |
+| A9 | Predictive Analytics section in the app (service status, datasets, import, train, compare models, predict, evaluate) | P1 | A6–A8 | Graceful offline state when the service isn't running | COMPLETE |
+| A10 | Link models into scenarios: use a model prediction interval as a scenario's cost/duration distribution (provenance `model`) | P2 | A2, A9 | Value carries model name, version and data provenance | COMPLETE |
 
 ## Phase 3 — Quality
 
 | ID | Task | Pri | Depends on | Acceptance criteria | Status |
 |---|---|---|---|---|---|
-| Q1 | Unit tests (engine, normalizer, template generator, Monte Carlo, sensitivity) | P0 | M5–M7, A1–A3 | `npm test` green | NOT STARTED |
-| Q2 | Browser end-to-end smoke (Playwright, headless Chromium): every page, main workflow, console errors | P0 | Phase 1 | Script passes; zero console errors | NOT STARTED |
-| Q3 | Responsive review (mobile, tablet, desktop screenshots) | P1 | Q2 | No overflow or clipped content at 375px, 768px, 1440px | NOT STARTED |
-| Q4 | README, `.env.example`, Supabase migration docs, limitations | P0 | all | Fresh clone can follow it | NOT STARTED |
+| Q1 | Unit tests (engine, normalizer, template generator, Monte Carlo, sensitivity) | P0 | M5–M7, A1–A3 | `npm test` green | COMPLETE |
+| Q2 | Browser end-to-end smoke (Playwright, headless Chromium): every page, main workflow, console errors | P0 | Phase 1 | Script passes; zero console errors | COMPLETE |
+| Q3 | Responsive review (mobile, tablet, desktop screenshots) | P1 | Q2 | No overflow or clipped content at 375px, 768px, 1440px | COMPLETE |
+| Q4 | README, `.env.example`, Supabase migration docs, limitations | P0 | all | Fresh clone can follow it | COMPLETE |
+| Q5 | Failure-mode checks: analytics offline, AI endpoint error, corrupt local storage | P1 | Q2 | Each shows a clear message; no crash | COMPLETE |
+| Q6 | Production build: vendor chunk splitting; charts library not loaded on landing/dashboard | P2 | M1 | `vite build` has no size warning; smoke test passes on `vite preview` | COMPLETE |
+
+### What TESTING means here
+
+These items are implemented and type-checked, but parts of them need credentials this build did not use:
+
+- **M4.** The dev proxy's availability check (`GET`) was verified. No live generation request was sent, because the brief rules out spending money. The browser's fallback path was verified by intercepting the request and returning a 500 (`e2e/failures.mjs`). The Supabase Edge Function has not been deployed.
+- **M8, M16.** The local repository is covered end to end. The Supabase repository, magic-link sign-in and local-to-cloud copy have not been run against a real Supabase project. The migration (`supabase/migrations/0001_simulations.sql`) has not been applied anywhere.
+
+## QA log (browser testing with Playwright and headless Chromium)
+
+Bugs found and fixed:
+
+| Bug | Cause | Fix |
+|---|---|---|
+| Every app page crashed on navigation ("destroy is not a function") | An effect written as `() => window.scrollTo(0, 0)` returned the Promise that current Chromium's `scrollTo` returns, and React treated it as a cleanup function | Gave the effects block bodies |
+| Sample simulations appeared twice | StrictMode ran two `load()` calls that both passed the "not seeded" check | Mark the seed before the first `await` |
+| Width and position overrides were ignored (for example a select at full width, dot-plot dots stacked) | `cn()` concatenated conflicting Tailwind classes, so stylesheet order decided which won | `cn()` now uses `tailwind-merge` |
+| Mini score bars and scenario dots had no color | Tailwind 4 drops theme variables that no class uses, and `var(--color-s1)` in inline styles isn't detected | `@theme static` |
+| Horizontal scrolling on mobile (Scoring, Visualize, Monte Carlo) | Grid items default to `min-width: auto`; hidden tooltips still took up layout space | Every `.grid` defaults to `minmax(0, 1fr)`; tooltips use `display: none` until hover |
+| Title column crushed in dashboard rows on mobile | Row menu had `row-start-1` with no column, so it took column 1 | Pinned it to column 2 |
+| Timeline axis printed "m18"; radar ticks overlapped a label; sweep chart labels clipped; tied ratings hid each other | Layout details | Fixed individually |
+| Regenerating always used Claude when it was available | No engine choice in the regenerate dialogs | Added "Use template (offline)" |
+| The analytics service rejected the production preview origin | CORS allowlist covered only the dev server | Added `localhost:4173` |
+
 
 ---
 
@@ -69,4 +95,7 @@ Product decisions (from the initial interview):
 - **The AI contract lives in `supabase/functions/_shared/contract.ts`** and imports only `zod`, so Node, Deno and the browser share one schema.
 - **Server-side refusal fallback** (`fallbacks: "default"`) is enabled on Claude calls. If the API still refuses, the app falls back to the template generator.
 - **TypeScript is pinned to 6.0.** `typescript-eslint` does not support TypeScript 7 yet.
+- **Effects always have block bodies.** See the QA log: an expression body can return a value that React treats as a cleanup function.
+- **`cn()` merges Tailwind classes** so that component overrides are deterministic.
+- **E2E tests use the template engine only** and intercept the AI endpoint for failure tests. They never spend API credit.
 - **The analytics service is a separate FastAPI process** (`analytics/`), called from the React app over HTTP. Monte Carlo and sensitivity run in the browser, so they work without the service.

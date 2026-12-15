@@ -41,7 +41,7 @@ Regenerate the synthetic sample data (deterministic):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ANALYTICS_DATA_DIR` | `analytics/storage` | Where uploaded datasets and trained models are stored (gitignored). |
-| `ANALYTICS_CORS_ORIGINS` | *(empty)* | Extra comma-separated CORS origins. `http://localhost:5173` and `http://127.0.0.1:5173` are always allowed. |
+| `ANALYTICS_CORS_ORIGINS` | *(empty)* | Extra comma-separated CORS origins. The dev server (`localhost:5173`) and `vite preview` (`localhost:4173`), on both `localhost` and `127.0.0.1`, are always allowed. |
 
 ## Endpoints
 

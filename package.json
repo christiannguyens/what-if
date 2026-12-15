@@ -11,7 +11,7 @@
     "test": "vitest run",
     "lint": "eslint .",
     "check": "npm run typecheck && npm run lint && npm run test",
-    "e2e": "node e2e/smoke.mjs && node e2e/workflow.mjs"
+    "e2e": "node e2e/smoke.mjs && node e2e/workflow.mjs && node e2e/failures.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

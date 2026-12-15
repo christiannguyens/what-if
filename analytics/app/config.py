@@ -14,7 +14,13 @@ VERSION = "0.1.0"
 ANALYTICS_ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_DATA_DIR = ANALYTICS_ROOT / "sample_data"
 
-DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+# Vite dev server (5173) and `vite preview` of the production build (4173).
+DEFAULT_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+]
 
 # Upload / dataset limits
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
