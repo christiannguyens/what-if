@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo } from "react";
-import { Dices, Info, Play } from "lucide-react";
+import { Dices, Play } from "lucide-react";
 import type { AnalysisSettings, DistributionOverride, Simulation } from "../../types/domain";
 import type { WorkspaceProps } from "./types";
 import { runMonteCarlo } from "../../engine/montecarlo/monteCarlo";
@@ -43,10 +43,10 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
   const timeMax = Math.max(1, ...timeItems.map((c) => c.stats.p95));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <Panel bodyClassName="p-4">
         <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
-          <label className="grid gap-1">
+          <label className="grid grid-cols-1 gap-1">
             <span className="text-xs text-muted">Trials</span>
             <Select value={settings.trials} onChange={(e) => setSettings({ trials: Number(e.target.value) })} className="w-28">
               {TRIAL_OPTIONS.map((t) => (
@@ -54,7 +54,7 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
               ))}
             </Select>
           </label>
-          <label className="grid gap-1">
+          <label className="grid grid-cols-1 gap-1">
             <span className="text-xs text-muted">Random seed</span>
             <div className="flex gap-1.5">
               <NumberInput aria-label="Random seed" value={settings.seed} onChange={(v) => v != null && setSettings({ seed: Math.abs(Math.round(v)) })} className="w-32" />
@@ -63,7 +63,7 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
               </Button>
             </div>
           </label>
-          <label className="grid gap-1">
+          <label className="grid grid-cols-1 gap-1">
             <span className="text-xs text-muted">Baseline for comparison</span>
             <Select value={settings.baselineScenarioId ?? ""} onChange={(e) => setSettings({ baselineScenarioId: e.target.value })} className="w-56">
               {sim.scenarios.map((s) => (
@@ -84,7 +84,7 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
         </div>
       </Panel>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {result.scenarios.map((s) => (
           <div key={s.scenarioId} className="rounded-lg border border-line bg-surface p-4" style={{ boxShadow: `inset 0 2px 0 ${scenarioColor(s.slot)}` }}>
             <ScenarioChip slot={s.slot} name={s.name} className="text-[13px] font-medium text-fg" />
@@ -107,12 +107,16 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
         ))}
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <ChartCard
           title="Score distribution"
           description="How often each weighted score occurred across trials. Vertical lines mark medians."
-          actions={<Legend items={sim.scenarios.map((s) => ({ slot: s.slot, name: s.name }))} />}
-          chart={<ScoreDistributionChart result={result} />}
+          chart={
+            <div className="grid gap-3">
+              <Legend items={sim.scenarios.map((s) => ({ slot: s.slot, name: s.name }))} />
+              <ScoreDistributionChart result={result} />
+            </div>
+          }
           table={<OutcomeTable scenarios={result.scenarios} pick={(s) => s.score} />}
         />
         <ChartCard
@@ -135,7 +139,7 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
           <h2 className="mb-3 text-[13px] font-semibold">
             Alternatives vs baseline: <span className="text-muted">{baseline.name}</span>
           </h2>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {result.comparisons.map((c) => {
               const alt = sim.scenarios.find((s) => s.id === c.alternativeId)!;
               return (
@@ -171,7 +175,7 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
       )}
 
       {(costItems.length > 0 || timeItems.length > 0) && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {costItems.length > 0 && (
             <ChartCard
               title="Cost outcomes"
@@ -199,11 +203,8 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
       </Panel>
 
       <Callout tone="info" title="How to read this">
-        <span className="inline-flex gap-1.5">
-          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>
-            Each trial draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. The same seed and settings always reproduce the same results.
-          </span>
+        <span>
+          Each trial draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. The same seed and settings always reproduce the same results.
         </span>
       </Callout>
     </div>

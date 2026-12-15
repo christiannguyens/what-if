@@ -74,7 +74,7 @@ export function ModelsPanel({ models, datasets, focusId, onChanged, onTrain }: {
   }
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <ComparisonTable models={models} selectedId={selected?.id} onSelect={setSelectedId} onDelete={setPendingDelete} />
       {selected && <ModelDetail key={selected.id} model={selected} datasets={datasets} />}
       <ConfirmDialog
@@ -153,7 +153,7 @@ function ComparisonTable({ models, selectedId, onSelect, onDelete }: { models: M
 
 function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: DatasetSummary[] }) {
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <Panel
         title={
           <span className="flex flex-wrap items-center gap-2">
@@ -167,7 +167,7 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
           </span>
         }
       >
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           {model.limitations.length > 0 && (
             <Callout tone="warn" title="Limitations">
               <ul className="list-disc pl-4">
@@ -178,7 +178,7 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
             </Callout>
           )}
           {model.warnings.length > 0 && (
-            <ul className="grid gap-1">
+            <ul className="grid grid-cols-1 gap-1">
               {model.warnings.map((w, i) => (
                 <li key={i} className="flex gap-2 text-xs text-muted">
                   <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden /> {w}
@@ -186,7 +186,7 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
               ))}
             </ul>
           )}
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <MetricsTable title="Validation" metrics={model.metrics.validation} baseline={model.baseline_metrics.validation} />
             <MetricsTable title="Test (held out, scored once)" metrics={model.metrics.test} baseline={model.baseline_metrics.test} />
           </div>
@@ -274,10 +274,10 @@ function PredictPanel({ model }: { model: ModelRecord }) {
   const p = result?.predictions[0];
   return (
     <Panel title="Predict" description="Enter feature values for one case. Leave a field blank to let the model impute it (you'll see a warning).">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {model.features.map((f) => (
-            <label key={f} className="grid gap-1">
+            <label key={f} className="grid grid-cols-1 gap-1">
               <span className="num text-xs text-muted">{f}</span>
               <Input value={values[f]} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />
             </label>
@@ -290,7 +290,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
           {error && <Callout tone="bad">{error}</Callout>}
           {!error && !p && <p className="text-[13px] text-subtle">The prediction and its uncertainty appear here.</p>}
           {p && (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <div>
                 <p className="eyebrow">Predicted {model.target}</p>
                 <p className="mt-1 text-2xl font-semibold tracking-tight">{typeof p.value === "number" ? fmtMetric(p.value) : p.value}</p>
@@ -304,7 +304,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
                 </dl>
               )}
               {p.probabilities && (
-                <ul className="grid gap-1.5">
+                <ul className="grid grid-cols-1 gap-1.5">
                   {Object.entries(p.probabilities).sort((a, b) => b[1] - a[1]).map(([cls, pr]) => (
                     <li key={cls} className="grid grid-cols-[60px_1fr_44px] items-center gap-2 text-xs">
                       <span className="num truncate text-muted">{cls}</span>
@@ -337,6 +337,8 @@ function PredictPanel({ model }: { model: ModelRecord }) {
   );
 }
 
+const round2 = (x: number) => Math.round(x * 100) / 100;
+
 /** Push a regression prediction interval into a scenario's cost or duration, labeled with provenance. */
 function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }: { open: boolean; onClose: () => void; model: ModelRecord; value: number; lower80: number; upper80: number }) {
   const { simulations, update } = useSimulations();
@@ -360,10 +362,10 @@ function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }:
           sc.id !== scenario.id
             ? sc
             : field === "cost"
-              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: Math.max(0, lower80), high: Math.max(0, upper80), basis: `Model prediction ${fmtMetric(value)} (${note}).`, source: "model" } }
-              : { ...sc, userEdited: true, time: { ...sc.time, low: Math.max(0, lower80), high: Math.max(0, upper80), basis: `Model prediction ${fmtMetric(value)} months (${note}).`, source: "model" } },
+              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: round2(Math.max(0, lower80)), high: round2(Math.max(0, upper80)), basis: `Model prediction ${fmtMetric(value)} (${note}).`, source: "model" } }
+              : { ...sc, userEdited: true, time: { ...sc.time, low: round2(Math.max(0, lower80)), high: round2(Math.max(0, upper80)), basis: `Model prediction ${fmtMetric(value)} months (${note}).`, source: "model" } },
         ),
-        analysis: { ...settings, overrides: { ...settings.overrides, [key]: { distribution: { kind: "normal", mean: value, sd, min: 0, max: null }, source: "model", note } } },
+        analysis: { ...settings, overrides: { ...settings.overrides, [key]: { distribution: { kind: "normal", mean: round2(value), sd: round2(sd), min: 0, max: null }, source: "model", note } } },
       };
     });
     toast.push({ title: "Linked to scenario", description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's prediction distribution.`, tone: "success" });
@@ -386,7 +388,7 @@ function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }:
       {simulations.length === 0 ? (
         <p className="text-[13px] text-muted">Create a simulation first.</p>
       ) : (
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           <label className="grid gap-1 text-xs text-muted">
             Simulation
             <Select value={simId} onChange={(e) => { setSimId(e.target.value); setScenarioId(""); }}>
@@ -461,7 +463,7 @@ function EvaluatePanel({ model, datasets }: { model: ModelRecord; datasets: Data
           </p>
           <MetricsTable title="Observed-outcome metrics" metrics={result.metrics} baseline={result.baseline_metrics} />
           {[...result.warnings, ...result.limitations].length > 0 && (
-            <ul className="grid gap-1">
+            <ul className="grid grid-cols-1 gap-1">
               {[...result.warnings, ...result.limitations].map((w, i) => (
                 <li key={i} className="flex gap-2 text-xs text-muted"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />{w}</li>
               ))}

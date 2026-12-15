@@ -62,9 +62,9 @@ export function PercentileStrip({
   const pos = (v: number) => `${((v - lo) / Math.max(1e-9, hi - lo)) * 100}%`;
   const w = (a: number, b: number) => `max(2px, ${((b - a) / Math.max(1e-9, hi - lo)) * 100}%)`;
   return (
-    <div className="grid gap-3" aria-label={label}>
+    <div className="grid grid-cols-1 gap-3" aria-label={label}>
       {items.map(({ slot, name, stats }) => (
-        <div key={slot} className="grid grid-cols-[minmax(0,160px)_1fr] items-center gap-3">
+        <div key={slot} className="grid grid-cols-[minmax(0,96px)_minmax(0,1fr)] sm:grid-cols-[minmax(0,160px)_minmax(0,1fr)] items-center gap-3">
           <ScenarioChip slot={slot} name={name} className="text-[13px] text-fg" />
           <HoverTip
             content={
@@ -87,11 +87,11 @@ export function PercentileStrip({
           </HoverTip>
         </div>
       ))}
-      <div className="grid grid-cols-[minmax(0,160px)_1fr] gap-3 text-[10px] text-subtle">
+      <div className="grid grid-cols-[minmax(0,96px)_minmax(0,1fr)] sm:grid-cols-[minmax(0,160px)_minmax(0,1fr)] gap-3 text-[10px] text-subtle">
         <span />
         <div className="num flex justify-between">
           {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <span key={f}>{format(lo + (hi - lo) * f)}</span>
+            <span key={f} className={f === 0.25 || f === 0.75 ? "hidden sm:inline" : undefined}>{format(lo + (hi - lo) * f)}</span>
           ))}
         </div>
       </div>
@@ -186,17 +186,17 @@ export function TornadoChart({ entries, base, max = 10 }: { entries: TornadoEntr
   const extent = Math.max(1e-6, ...shown.flatMap((e) => [Math.abs(e.atLow - base), Math.abs(e.atHigh - base)]));
   const pos = (v: number) => 50 + ((v - base) / extent) * 48;
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {shown.map((e) => {
         const a = pos(Math.min(e.atLow, e.atHigh));
         const b = pos(Math.max(e.atLow, e.atHigh));
         const color = e.variable.scenarioId ? undefined : "#93a1af";
         return (
-          <div key={e.variable.key} className="grid grid-cols-[minmax(0,170px)_1fr_56px] items-center gap-3">
+          <div key={e.variable.key} className="grid grid-cols-[minmax(0,104px)_minmax(0,1fr)_48px] sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_56px] items-center gap-3">
             <span className="truncate text-[13px] text-muted" title={e.variable.label}>{e.variable.shortLabel}</span>
             <HoverTip
               content={
-                <span className="grid gap-0.5">
+                <span className="grid grid-cols-1 gap-0.5">
                   <span className="font-medium">{e.variable.label}</span>
                   <span className="text-muted">At P10 ({e.lowValue.toFixed(1)}): <span className="num text-fg">{e.atLow.toFixed(1)}</span></span>
                   <span className="text-muted">At P90 ({e.highValue.toFixed(1)}): <span className="num text-fg">{e.atHigh.toFixed(1)}</span></span>
@@ -216,7 +216,7 @@ export function TornadoChart({ entries, base, max = 10 }: { entries: TornadoEntr
           </div>
         );
       })}
-      <div className="grid grid-cols-[minmax(0,170px)_1fr_56px] gap-3 text-[10px] text-subtle">
+      <div className="grid grid-cols-[minmax(0,104px)_minmax(0,1fr)_48px] sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_56px] gap-3 text-[10px] text-subtle">
         <span />
         <div className="num flex justify-between">
           <span>{(base - extent).toFixed(1)}</span>
@@ -233,9 +233,9 @@ export function ImportanceBars({ entries, max = 10 }: { entries: ImportanceEntry
   const shown = entries.slice(0, max);
   const top = Math.max(1e-6, ...shown.map((e) => e.share));
   return (
-    <ul className="grid gap-2">
+    <ul className="grid grid-cols-1 gap-2">
       {shown.map((e) => (
-        <li key={e.variable.key} className="grid grid-cols-[minmax(0,170px)_1fr_88px] items-center gap-3 text-[13px]">
+        <li key={e.variable.key} className="grid grid-cols-[minmax(0,104px)_minmax(0,1fr)_80px] sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_88px] items-center gap-3 text-[13px]">
           <span className="truncate text-muted" title={e.variable.label}>{e.variable.shortLabel}</span>
           <HoverTip content={<span>{e.variable.label}<span className="num block text-muted">ρ = {e.rho.toFixed(3)} · {Math.round(e.share * 100)}% of explained variation</span></span>}>
             <span className="block h-2.5 rounded-full bg-line/70">

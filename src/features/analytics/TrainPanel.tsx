@@ -81,10 +81,10 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
       <Panel title="Train a model" description="Data is split before any preprocessing. Imputation, scaling and encoding are fit on the training rows only.">
-        <div className="grid gap-5">
-          <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Dataset">
               {(p) => (
                 <Select {...p} value={datasetId} onChange={(e) => chooseDataset(e.target.value)}>
@@ -114,7 +114,7 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
             </p>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label={task === "classification" ? "Target (class label)" : "Target (value to predict)"}>
               {(p) => (
                 <Select {...p} value={target} onChange={(e) => chooseTarget(e.target.value)}>
@@ -170,7 +170,7 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
             </div>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
             <Field label="Validation share" hint="Used to select settings.">
               {(p) => <NumberInput {...p} min={0.05} max={0.45} step={0.05} value={validation} onChange={(v) => v != null && setValidation(Math.min(0.45, Math.max(0.05, v)))} />}
             </Field>
@@ -191,7 +191,7 @@ export function TrainPanel({ datasets, onTrained }: { datasets: DatasetSummary[]
             )}
           </div>
           {task === "forecast" && (
-            <div className="grid gap-4 sm:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <Field label="Seasonal period" optional hint="e.g. 12 for monthly data.">
                 {(p) => <NumberInput {...p} min={2} max={366} value={seasonal} onChange={(v) => setSeasonal(v == null ? null : Math.round(v))} />}
               </Field>

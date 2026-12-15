@@ -33,7 +33,7 @@ function round(x: number) {
 
 function DistributionFields({ d, onChange, unit }: { d: Distribution; onChange: (d: Distribution) => void; unit: string }) {
   const num = (label: string, value: number | null, set: (v: number) => void) => (
-    <label className="grid gap-0.5">
+    <label className="grid grid-cols-1 gap-0.5">
       <span className="text-[10px] uppercase tracking-wider text-subtle">{label}</span>
       <NumberInput aria-label={label} value={value} step={0.1} onChange={(v) => v != null && set(v)} className="h-7 w-24 text-xs" />
     </label>
@@ -89,7 +89,7 @@ export function UncertaintyEditor({
   }, [shown, scenarioNames]);
 
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented<VariableKind | "all">
           size="sm"

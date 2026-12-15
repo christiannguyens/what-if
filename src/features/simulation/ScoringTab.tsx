@@ -31,12 +31,12 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
     }));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {report.warnings.map((w) => (
         <Callout key={w} tone="warn">{w}</Callout>
       ))}
 
-      <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
         <Panel
           title="Priorities"
           description="Drag to change how much each criterion matters. Scores update instantly."
@@ -47,7 +47,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
           }
           className="xl:sticky xl:top-14 xl:self-start"
         >
-          <ul className="grid gap-4">
+          <ul className="grid grid-cols-1 gap-4">
             {criteria.map((c) => {
               const share = report.shares.find((x) => x.criterionId === c.id)?.share ?? 0;
               return (
@@ -87,12 +87,12 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
             </ul>
           </Panel>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel title="What would change the ranking" description="Single-weight changes that would let another scenario overtake the leader.">
               {report.sensitivity.length === 0 ? (
                 <p className="text-[13px] text-muted">No single importance change within 0–100 flips the leader. The ranking is robust to individual priority changes, though changing several at once still could.</p>
               ) : (
-                <ul className="grid gap-2.5">
+                <ul className="grid grid-cols-1 gap-2.5">
                   {report.sensitivity.slice(0, 6).map((f) => (
                     <li key={`${f.criterionId}-${f.challengerId}`} className="text-[13px] leading-relaxed text-muted">
                       <Scale className="mr-1.5 inline size-3.5 text-subtle" aria-hidden />
@@ -106,7 +106,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
               )}
             </Panel>
             <Panel title="Head-to-head" description="Weighted points the leader gains or loses against each alternative.">
-              <ul className="grid gap-4">
+              <ul className="grid grid-cols-1 gap-4">
                 {report.tradeoffs.map((t) => {
                   const b = sim.scenarios.find((x) => x.id === t.bId);
                   const a = sim.scenarios.find((x) => x.id === t.aId);
@@ -119,7 +119,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
                         <ScenarioChip slot={a.slot} name={a.name} className="text-fg" /> vs <ScenarioChip slot={b.slot} name={b.name} className="text-fg" />
                         <span className="num ml-auto text-fg">{t.netPoints >= 0 ? "+" : ""}{t.netPoints.toFixed(1)} net</span>
                       </p>
-                      <ul className="grid gap-1">
+                      <ul className="grid grid-cols-1 gap-1">
                         {edges.map((e) => (
                           <li key={e.criterionId} className="grid grid-cols-[110px_1fr_48px] items-center gap-2 text-xs">
                             <span className="truncate text-muted">{e.criterionName}</span>
@@ -190,7 +190,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
                               missing ? "border-warn/50" : "border-line-strong",
                             )}
                           />
-                          <Select aria-label={`${s.name} confidence for ${c.name}`} value={r?.confidence ?? "medium"} onChange={(e) => setRating(s.id, c.id, { confidence: e.target.value as Level })} className="h-7 w-[92px] text-xs" disabled={missing}>
+                          <Select aria-label={`${s.name} confidence for ${c.name}`} value={r?.confidence ?? "medium"} onChange={(e) => setRating(s.id, c.id, { confidence: e.target.value as Level })} className="h-7 w-[108px] text-xs" disabled={missing}>
                             <option value="low">Low conf.</option>
                             <option value="medium">Med conf.</option>
                             <option value="high">High conf.</option>

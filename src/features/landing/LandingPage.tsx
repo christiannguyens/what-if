@@ -122,7 +122,7 @@ export function LandingPage() {
 
       <section id="integrity" className="border-t border-line">
         <div className="mx-auto max-w-6xl px-5 py-20">
-          <div className="grid gap-10 lg:grid-cols-[1fr_1.3fr]">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
             <div>
               <p className="eyebrow">Data integrity</p>
               <h2 className="mt-2 text-2xl font-semibold tracking-tight">Every number says where it came from</h2>
@@ -133,7 +133,7 @@ export function LandingPage() {
                 <ShieldCheck className="size-4 text-good" aria-hidden /> Works fully offline with the template engine. AI is optional.
               </p>
             </div>
-            <ul className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">
+            <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">
               {[
                 { icon: User, label: "You", tone: "text-fg", body: "Anything you entered or edited. Always wins over generated content." },
                 { icon: Sparkles, label: "AI estimate", tone: "text-prov-ai", body: "Hypothetical estimates from Claude, with ranges, a stated basis and confidence." },
@@ -196,7 +196,7 @@ function InteractivePreview() {
         </div>
         <span className="rounded-sm border border-warn/30 bg-warn/10 px-1.5 py-0.5 text-[10px] font-medium text-warn">Sample</span>
       </div>
-      <div className="grid gap-5 p-4 sm:grid-cols-[180px_1fr]">
+      <div className="grid grid-cols-1 gap-5 p-4 sm:grid-cols-[180px_minmax(0,1fr)]">
         <div className="grid content-start gap-4">
           <p className="eyebrow">What matters to you</p>
           {adjustable.map((c) => (

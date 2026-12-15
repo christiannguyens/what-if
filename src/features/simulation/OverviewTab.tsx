@@ -17,7 +17,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
   const missing = [...(sim.generation?.missingInformation ?? []), ...sim.scenarios.flatMap((s) => s.missingInformation.map((m) => `${s.name}: ${m}`))];
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       {report.missingRatings > 0 && (
         <Callout
           tone="warn"
@@ -28,7 +28,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
         </Callout>
       )}
 
-      <section className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Summary">
+      <section className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Summary">
         <div className="bg-surface p-4">
           <p className="eyebrow">Highest weighted score</p>
           {leader && leaderScore ? (
@@ -73,7 +73,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <ChartCard
           title="Weighted score"
           description="Bar = score under current priorities. Shaded band = plausible range given each rating's confidence."
@@ -91,7 +91,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
 
       {tradeoff && leader && runner && (
         <Panel title="Key tradeoff" description={`What you gain and give up choosing ${leader.name} over ${runner.name}.`}>
-          <div className="grid gap-6 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
             <TradeoffList title={`Where ${leader.name} is stronger`} slot={leader.slot} edges={tradeoff.aAdvantages} />
             <TradeoffList title={`Where ${runner.name} is stronger`} slot={runner.slot} edges={tradeoff.bAdvantages.map((e) => ({ ...e, delta: -e.delta, weightedDelta: -e.weightedDelta }))} />
           </div>
@@ -103,7 +103,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
           <h2 className="text-[13px] font-semibold">Scenarios at a glance</h2>
           <Button size="sm" variant="ghost" iconRight={<ArrowRight className="size-3.5" />} onClick={() => goTo("scenarios")}>Details & editing</Button>
         </div>
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {sim.scenarios.map((s) => {
             const score = report.scores.find((x) => x.scenarioId === s.id);
             const topRisk = [...s.risks].sort((a, b) => rank(b.impact) + rank(b.likelihood) - rank(a.impact) - rank(a.likelihood))[0];
@@ -141,7 +141,7 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
       </section>
 
       {(caveats.length > 0 || missing.length > 0) && (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {caveats.length > 0 && (
             <Panel title="Caveats">
               <ul className="grid list-disc gap-1.5 pl-4 text-[13px] text-muted">

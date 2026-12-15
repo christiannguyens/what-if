@@ -64,6 +64,7 @@ export function ConfirmDialog({
   confirmLabel = "Confirm",
   tone = "danger",
   busy,
+  secondary,
 }: {
   open: boolean;
   onCancel: () => void;
@@ -73,6 +74,8 @@ export function ConfirmDialog({
   confirmLabel?: string;
   tone?: "danger" | "primary";
   busy?: boolean;
+  /** Optional alternative action shown between Cancel and the confirm button. */
+  secondary?: { label: string; onClick: () => void };
 }) {
   return (
     <Dialog
@@ -83,6 +86,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="ghost" onClick={onCancel}>Cancel</Button>
+          {secondary && <Button onClick={secondary.onClick}>{secondary.label}</Button>}
           <Button variant={tone === "danger" ? "danger" : "primary"} onClick={onConfirm} loading={busy}>
             {confirmLabel}
           </Button>

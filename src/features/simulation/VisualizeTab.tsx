@@ -10,13 +10,13 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
   const legend = <Legend items={sim.scenarios.map((s) => ({ slot: s.slot, name: s.name }))} />;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
         {legend}
         <span className="text-xs text-subtle">Hover or focus any mark for details. Each card has a table view.</span>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartCard
           title="Tradeoffs by criterion"
           description="Each dot is a scenario's rating. Wide gaps on heavily weighted criteria drive the result."
@@ -42,7 +42,7 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
         table={<TimelineTable scenarios={sim.scenarios} />}
       />
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartCard
           title="Estimated cost"
           description={currencies.size > 1 ? "Scenarios use different currencies, so the axis is not comparable." : "Low–high estimate range. Hover to see the basis."}
@@ -57,7 +57,7 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
         />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <ChartCard
           title="Risk matrix"
           description="Each marker is one risk, placed by likelihood and impact."

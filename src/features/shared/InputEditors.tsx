@@ -35,7 +35,7 @@ export const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "INR", "CHF
 
 export function DecisionSection({ input, onChange, errors }: { input: DecisionInput; onChange: (i: DecisionInput) => void; errors?: InputErrors }) {
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <Field label="What are you deciding?" error={errors?.title} hint="Phrase it as the choice in front of you.">
         {(p) => (
           <Input {...p} value={input.title} maxLength={140} onChange={(e) => onChange({ ...input, title: e.target.value })} placeholder="e.g. Should I accept the job offer in Denver?" />
@@ -67,12 +67,12 @@ export function OptionsSection({ input, onChange, errors }: { input: DecisionInp
   const set = (options: DecisionOption[]) => onChange({ ...input, options });
   const named = input.options.filter((o) => o.label.trim()).length;
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <p className="text-[13px] text-muted">
         List up to three options you're considering. WHAT IF? always models three scenarios. If you list fewer, the remaining slots become distinct alternatives such as "stay the course" or a phased or hybrid path.
       </p>
       {input.options.map((o, i) => (
-        <div key={o.id} className="grid gap-3 rounded-md border border-line bg-surface-2/50 p-3 sm:grid-cols-[28px_1fr_1.4fr_32px] sm:items-start">
+        <div key={o.id} className="grid grid-cols-1 gap-3 rounded-md border border-line bg-surface-2/50 p-3 sm:grid-cols-[28px_minmax(0,1fr)_minmax(0,1.4fr)_32px] sm:items-start">
           <span className="num mt-1.5 hidden size-5 items-center justify-center rounded-sm text-[11px] font-semibold text-bg sm:flex" style={{ background: `var(--color-s${i + 1})` }} aria-hidden>
             {String.fromCharCode(65 + i)}
           </span>
@@ -112,7 +112,7 @@ export function StringListEditor({
   label: string;
 }) {
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {items.map((g, i) => (
         <div key={i} className="flex gap-2">
           <Input aria-label={`${label} ${i + 1}`} value={g} maxLength={300} placeholder={placeholder} onChange={(e) => onChange(items.map((x, j) => (j === i ? e.target.value : x)))} />
@@ -144,11 +144,11 @@ export function CriteriaEditor({
   const total = criteria.reduce((s, c) => s + Math.max(0, c.weight), 0);
   const set = (id: string, patch: Partial<Criterion>) => onChange(criteria.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {criteria.map((c) => {
         const share = total > 0 ? Math.max(0, c.weight) / total : 0;
         return (
-          <div key={c.id} className="grid gap-2 rounded-md border border-line bg-surface-2/50 p-3 md:grid-cols-[minmax(0,1fr)_minmax(180px,1.2fr)_88px_32px] md:items-center">
+          <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-2/50 p-3 md:grid-cols-[minmax(0,1fr)_minmax(180px,1.2fr)_88px_32px] md:items-center">
             <div className="min-w-0">
               <Input aria-label="Criterion name" value={c.name} maxLength={60} onChange={(e) => set(c.id, { name: e.target.value })} className="font-medium" />
               {!compact && (
@@ -189,7 +189,7 @@ export function CriteriaEditor({
 
 export function PrioritiesSection({ input, onChange, errors }: { input: DecisionInput; onChange: (i: DecisionInput) => void; errors?: InputErrors }) {
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <div>
         <h3 className="text-[13px] font-medium">Goals</h3>
         <p className="mb-3 mt-0.5 text-xs text-subtle">What would a good outcome achieve? Scenarios are written against these.</p>
@@ -208,8 +208,8 @@ export function ConstraintsSection({ input, onChange }: { input: DecisionInput; 
   const c = input.constraints;
   const set = (patch: Partial<Constraints>) => onChange({ ...input, constraints: { ...c, ...patch } });
   return (
-    <div className="grid gap-5">
-      <div className="grid gap-5 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-5">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
         <Field label="Budget" optional hint="The most you could spend on this.">
           {(p) => (
             <div className="flex gap-2">

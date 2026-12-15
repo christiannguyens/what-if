@@ -115,11 +115,11 @@ export function Panel({
     <section id={id} className={cn("rounded-lg border border-line bg-surface", className)}>
       {(title || actions) && (
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-[1_1_16rem]">
             {title && <h3 className="text-[13px] font-semibold text-fg">{title}</h3>}
             {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          {actions && <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">{actions}</div>}
         </header>
       )}
       <div className={cn("p-4", bodyClassName)}>{children}</div>

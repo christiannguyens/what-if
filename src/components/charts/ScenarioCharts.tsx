@@ -21,7 +21,7 @@ export function TimelineChart({ scenarios, horizon }: { scenarios: Scenario[]; h
   const max = niceMax(maxEnd);
   const ticks = Array.from({ length: 5 }, (_, i) => (max / 4) * i);
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       {scenarios.map((s) => (
         <div key={s.id}>
           <ScenarioChip slot={s.slot} name={s.name} className="text-[13px] text-fg" />
@@ -60,12 +60,15 @@ export function TimelineChart({ scenarios, horizon }: { scenarios: Scenario[]; h
         </div>
       ))}
       <div className="num relative h-4 text-[10px] text-subtle">
-        {ticks.map((t) => (
-          <span key={t} className="absolute -translate-x-1/2 first:translate-x-0" style={{ left: `${(t / max) * 100}%` }}>
-            {Number.isInteger(t) ? t : t.toFixed(1)}
-          </span>
-        ))}
-        <span className="absolute right-0 -translate-x-0">mo</span>
+        {ticks.map((t, i) => {
+          const last = i === ticks.length - 1;
+          return (
+            <span key={t} className={cn("absolute whitespace-nowrap", i === 0 ? "" : last && t / max > 0.95 ? "-translate-x-full" : "-translate-x-1/2")} style={{ left: `${(t / max) * 100}%` }}>
+              {Number.isInteger(t) ? t : t.toFixed(1)}
+              {last && " mo"}
+            </span>
+          );
+        })}
       </div>
       {horizon != null && (
         <p className="flex items-center gap-2 text-xs text-subtle">
@@ -103,13 +106,13 @@ export function RangeChart({
   });
   const max = niceMax(Math.max(1, ...values));
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {scenarios.map((s) => {
         const r = pick(s);
         const lo = r.low ?? r.high;
         const hi = r.high ?? r.low;
         return (
-          <div key={s.id} className="grid grid-cols-[minmax(0,160px)_1fr] items-center gap-3">
+          <div key={s.id} className="grid grid-cols-[minmax(0,96px)_minmax(0,1fr)] sm:grid-cols-[minmax(0,160px)_minmax(0,1fr)] items-center gap-3">
             <ScenarioChip slot={s.slot} name={s.name} className="text-[13px] text-fg" />
             <div className="relative h-6">
               <div className="absolute inset-x-0 top-1/2 h-px bg-line-strong" />
@@ -120,7 +123,7 @@ export function RangeChart({
                   className="absolute inset-y-[6px]"
                   style={{ left: `${(lo / max) * 100}%`, width: `max(10px, ${((hi - lo) / max) * 100}%)` }}
                   content={
-                    <span className="grid gap-0.5">
+                    <span className="grid grid-cols-1 gap-0.5">
                       <span className="font-medium">{s.name}</span>
                       <span className="num">{format(lo)}{hi !== lo ? ` – ${format(hi)}` : ""}</span>
                       <span className="text-muted">{r.basis}</span>
@@ -134,11 +137,11 @@ export function RangeChart({
           </div>
         );
       })}
-      <div className="grid grid-cols-[minmax(0,160px)_1fr] gap-3 text-[10px] text-subtle">
+      <div className="grid grid-cols-[minmax(0,96px)_minmax(0,1fr)] sm:grid-cols-[minmax(0,160px)_minmax(0,1fr)] gap-3 text-[10px] text-subtle">
         <span className="text-right">{unitLabel}</span>
         <div className="num flex justify-between">
           {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <span key={f}>{format(max * f)}</span>
+            <span key={f} className={f === 0.25 || f === 0.75 ? "hidden sm:inline" : undefined}>{format(max * f)}</span>
           ))}
         </div>
       </div>
@@ -199,7 +202,7 @@ export function RiskMatrix({ scenarios }: { scenarios: Scenario[] }) {
                         <HoverTip
                           key={r.id}
                           content={
-                            <span className="grid gap-1">
+                            <span className="grid grid-cols-1 gap-1">
                               <span className="font-medium">{r.text}</span>
                               <span className="text-muted">{s.name}</span>
                               {r.mitigation && <span className="text-muted">Mitigation: {r.mitigation}</span>}

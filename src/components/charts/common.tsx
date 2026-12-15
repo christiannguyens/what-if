@@ -18,11 +18,11 @@ export function ScenarioDot({ slot, className }: { slot: number; className?: str
 
 export function ScenarioChip({ slot, name, className }: { slot: number; name: string; className?: string }) {
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)}>
+    <span className={cn("inline-flex min-w-0 max-w-full items-center gap-1.5", className)}>
       <span className="num flex size-4 shrink-0 items-center justify-center rounded-[3px] text-[10px] font-semibold text-bg" style={{ background: scenarioColor(slot) }} aria-hidden>
         {scenarioLetter(slot)}
       </span>
-      <span className="truncate">{name}</span>
+      <span className="truncate" title={name}>{name}</span>
     </span>
   );
 }
@@ -93,7 +93,7 @@ export function HoverTip({ children, content, className, style, side = "top" }: 
       <div
         role="tooltip"
         className={cn(
-          "pointer-events-none absolute left-1/2 z-20 w-max max-w-64 -translate-x-1/2 rounded-md border border-line-strong bg-elevated px-2.5 py-2 text-xs text-fg opacity-0 shadow-xl transition-opacity duration-100 group-hover/tip:opacity-100 group-focus/tip:opacity-100",
+          "pointer-events-none absolute left-1/2 z-20 w-max max-w-64 -translate-x-1/2 rounded-md border border-line-strong bg-elevated px-2.5 py-2 text-xs text-fg shadow-xl hidden group-hover/tip:block group-focus/tip:block",
           side === "top" ? "bottom-full mb-2" : "top-full mt-2",
         )}
       >
@@ -144,7 +144,7 @@ export function ChartTooltip({
   return (
     <div className="rounded-md border border-line-strong bg-elevated px-2.5 py-2 text-xs shadow-xl">
       {label != null && <p className="mb-1 font-medium text-fg">{label}</p>}
-      <ul className="grid gap-0.5">
+      <ul className="grid grid-cols-1 gap-0.5">
         {rows.map((r, i) => (
           <li key={i} className="flex items-center gap-2">
             {r.color && <span className="size-2 rounded-full" style={{ background: r.color }} aria-hidden />}

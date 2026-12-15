@@ -5,7 +5,8 @@ export interface WorkspaceProps {
   sim: Simulation;
   report: ScoreReport;
   mutate: (fn: (s: Simulation) => Simulation) => void;
-  regenerateOne: (scenarioId: string) => Promise<void>;
+  /** Rebuild one scenario. useAi defaults to whether Claude is available. */
+  regenerateOne: (scenarioId: string, useAi?: boolean) => Promise<void>;
   /** "all", a scenario id being regenerated, or null. */
   busy: string | null;
   aiAvailable: boolean;

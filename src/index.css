@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@theme {
+@theme static {
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -62,6 +62,12 @@
 }
 
 @layer base {
+  /* Grid items default to min-width:auto, so a wide table or chart inside an
+     implicit 'auto' track pushes the page sideways on small screens. Give every
+     grid a shrinkable single column; grid-cols-* utilities still override it. */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   html {
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;

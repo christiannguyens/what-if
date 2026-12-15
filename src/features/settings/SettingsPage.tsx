@@ -48,7 +48,7 @@ export default function SettingsPage() {
               {auth.configured ? " Sign in below to sync them to your account." : ""}
             </p>
           ) : (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <p className="text-[13px] text-muted">Synced to your account in Supabase ({sims.simulations.length} saved). Row-level security restricts access to you.</p>
               <div>
                 <Button

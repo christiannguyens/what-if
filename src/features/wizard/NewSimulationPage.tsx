@@ -289,7 +289,7 @@ function Review({
   const c = input.constraints;
   const total = input.criteria.reduce((s, x) => s + Math.max(0, x.weight), 0);
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <div>
         <h2 className="text-[15px] font-semibold">{input.title || "Untitled decision"}</h2>
         <p className="mt-1 line-clamp-3 text-[13px] text-muted">{input.situation || "No situation provided."}</p>
@@ -297,7 +297,7 @@ function Review({
 
       <div>
         <p className="eyebrow mb-2">Scenarios to model</p>
-        <div className="grid gap-2 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
           {targets.map((t) => (
             <div key={t.slot} className="rounded-md border border-line bg-surface-2/50 p-3">
               <div className="flex items-center gap-2">
@@ -311,10 +311,10 @@ function Review({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
           <p className="eyebrow mb-2">Priorities</p>
-          <ul className="grid gap-1.5">
+          <ul className="grid grid-cols-1 gap-1.5">
             {[...input.criteria].sort((a, b) => b.weight - a.weight).map((cr) => (
               <li key={cr.id} className="flex items-center gap-2 text-[13px]">
                 <span className="w-32 truncate text-muted">{cr.name}</span>
@@ -343,7 +343,7 @@ function Review({
 
       <div>
         <p className="eyebrow mb-2">Generation engine</p>
-        <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Generation engine">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Generation engine">
           <EngineOption
             selected={engine === "ai"}
             disabled={!aiAvailable}

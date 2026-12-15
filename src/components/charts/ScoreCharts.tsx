@@ -11,17 +11,17 @@ import { cn } from "../../lib/cn";
 export function ScoreRanking({ report, scenarios }: { report: ScoreReport; scenarios: Scenario[] }) {
   const ranked = report.ranking.map((id) => report.scores.find((s) => s.scenarioId === id)!).filter(Boolean);
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <div className="relative">
-        <div className="grid gap-3">
+        <div className="grid grid-cols-1 gap-3">
           {ranked.map((s) => {
             const sc = scenarios.find((x) => x.id === s.scenarioId);
             return (
-              <div key={s.scenarioId} className="grid grid-cols-[minmax(0,180px)_1fr_48px] items-center gap-3">
+              <div key={s.scenarioId} className="grid grid-cols-[minmax(0,110px)_minmax(0,1fr)_40px] sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_48px] items-center gap-3">
                 <ScenarioChip slot={s.slot} name={sc?.name ?? s.name} className="text-[13px] text-fg" />
                 <HoverTip
                   content={
-                    <div className="grid gap-0.5">
+                    <div className="grid grid-cols-1 gap-0.5">
                       <span className="font-medium">{sc?.name}</span>
                       <span className="text-muted">Score <span className="num text-fg">{s.total.toFixed(1)}</span> / 100</span>
                       <span className="text-muted">Plausible range <span className="num text-fg">{s.low.toFixed(0)}–{s.high.toFixed(0)}</span></span>
@@ -41,11 +41,11 @@ export function ScoreRanking({ report, scenarios }: { report: ScoreReport; scena
             );
           })}
         </div>
-        <div className="mt-2 grid grid-cols-[minmax(0,180px)_1fr_48px] gap-3 text-[10px] text-subtle">
+        <div className="mt-2 grid grid-cols-[minmax(0,110px)_minmax(0,1fr)_40px] sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_48px] gap-3 text-[10px] text-subtle">
           <span />
           <div className="num flex justify-between">
             {[0, 25, 50, 75, 100].map((t) => (
-              <span key={t}>{t}</span>
+              <span key={t} className={t === 25 || t === 75 ? "hidden sm:inline" : undefined}>{t}</span>
             ))}
           </div>
           <span />
@@ -78,10 +78,11 @@ export function CriteriaRadar({ scenarios, criteria, height = 300 }: { scenarios
   return (
     <div style={{ height }} className="w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <RadarChart data={data} outerRadius="72%">
+        <RadarChart data={data} outerRadius="72%" margin={{ top: 8, right: 36, bottom: 8, left: 36 }}>
           <PolarGrid stroke="#1e2a36" />
           <PolarAngleAxis dataKey="criterion" tick={{ fill: "#93a1af", fontSize: 11 }} />
-          <PolarRadiusAxis domain={[0, 10]} tickCount={6} tick={{ fill: "#6b7885", fontSize: 9 }} axisLine={false} angle={90} />
+          {/* Ticks sit between the first two spokes so they never collide with a criterion label. */}
+          <PolarRadiusAxis domain={[0, 10]} tickCount={6} tick={{ fill: "#6b7885", fontSize: 9 }} axisLine={false} angle={90 - 180 / Math.max(3, criteria.length)} />
           {scenarios.map((s) => (
             <Radar key={s.id} dataKey={s.id} name={s.name} stroke={scenarioColor(s.slot)} fill={scenarioColor(s.slot)} fillOpacity={0.08} strokeWidth={2} dot={{ r: 2.5, fill: scenarioColor(s.slot), strokeWidth: 0 }} isAnimationActive animationDuration={500} />
           ))}
@@ -106,11 +107,11 @@ export function CriteriaRadar({ scenarios, criteria, height = 300 }: { scenarios
 /** Dot plot: one row per criterion, one dot per scenario on a 0–10 scale. Precise where radar is not. */
 export function RatingDotPlot({ scenarios, criteria, report }: { scenarios: Scenario[]; criteria: Criterion[]; report: ScoreReport }) {
   return (
-    <div className="grid gap-1">
+    <div className="grid grid-cols-1 gap-1">
       {criteria.map((c) => {
         const share = report.shares.find((x) => x.criterionId === c.id)?.share ?? 0;
         return (
-          <div key={c.id} className="grid grid-cols-[minmax(0,150px)_1fr] items-center gap-3 py-1.5 sm:grid-cols-[minmax(0,180px)_1fr_44px]">
+          <div key={c.id} className="grid grid-cols-[minmax(0,150px)_1fr] items-center gap-3 py-1.5 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_44px]">
             <div className="min-w-0">
               <p className="truncate text-[13px] text-fg">{c.name}</p>
             </div>
@@ -122,13 +123,16 @@ export function RatingDotPlot({ scenarios, criteria, report }: { scenarios: Scen
               {scenarios.map((s) => {
                 const r = s.ratings.find((x) => x.criterionId === c.id);
                 if (!r || r.value == null) return null;
+                // Tied ratings would hide each other: spread them vertically.
+                const tied = scenarios.filter((o) => o.ratings.find((x) => x.criterionId === c.id)?.value === r.value);
+                const offset = (tied.indexOf(s) - (tied.length - 1) / 2) * 8;
                 return (
                   <HoverTip
                     key={s.id}
-                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 hover:z-10 focus:z-10"
-                    style={{ left: `${r.value * 10}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 hover:z-10 focus:z-10"
+                    style={{ left: `${r.value * 10}%`, top: `calc(50% + ${offset}px)` }}
                     content={
-                      <div className="grid gap-0.5">
+                      <div className="grid grid-cols-1 gap-0.5">
                         <span className="font-medium">{s.name}</span>
                         <span className="text-muted">{c.name}: <span className="num text-fg">{r.value}/10</span> · {r.confidence} confidence</span>
                         {r.rationale && <span className="text-muted">{r.rationale}</span>}
@@ -151,7 +155,7 @@ export function RatingDotPlot({ scenarios, criteria, report }: { scenarios: Scen
           </div>
         );
       })}
-      <div className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 text-[10px] text-subtle sm:grid-cols-[minmax(0,180px)_1fr_44px]">
+      <div className="grid grid-cols-[minmax(0,150px)_1fr] gap-3 text-[10px] text-subtle sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)_44px]">
         <span />
         <div className="num flex justify-between">
           <span>0 · worse</span>
@@ -231,7 +235,7 @@ export function PriorityBreakdown({ report }: { report: ScoreReport }) {
   const sorted = [...report.shares].sort((a, b) => b.share - a.share);
   const max = Math.max(0.0001, ...sorted.map((s) => s.share));
   return (
-    <ul className="grid gap-2.5">
+    <ul className="grid grid-cols-1 gap-2.5">
       {sorted.map((s) => (
         <li key={s.criterionId} className="grid grid-cols-[minmax(0,140px)_1fr_40px] items-center gap-3 text-[13px]">
           <span className="truncate text-muted">{s.name}</span>

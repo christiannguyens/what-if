@@ -52,7 +52,7 @@ export default function SimulationPage() {
 
   if (status === "loading") {
     return (
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         <Skeleton className="h-6 w-1/3" />
         <Skeleton className="h-4 w-1/2" />
         <Skeleton className="h-64 w-full" />
@@ -72,11 +72,11 @@ export default function SimulationPage() {
   const mutate = (fn: (s: Simulation) => Simulation) => update(sim.id, fn);
   const setTab = (t: TabKey) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
 
-  const regenerateAll = async () => {
+  const regenerateAll = async (useAi: boolean) => {
     setConfirmRegen(false);
     setBusy("all");
     try {
-      const outcome = await generateAllScenarios(sim.input, { useAi: aiAvailable }, sim.scenarios);
+      const outcome = await generateAllScenarios(sim.input, { useAi }, sim.scenarios);
       mutate((s) => ({ ...s, scenarios: outcome.scenarios, generation: outcome.meta, isSample: false, analysis: s.analysis ? { ...s.analysis, overrides: {}, baselineScenarioId: null } : undefined }));
       toast.push({
         title: outcome.meta.engine === "ai" ? "Scenarios regenerated" : "Scenarios rebuilt with the template engine",
@@ -90,10 +90,10 @@ export default function SimulationPage() {
     }
   };
 
-  const regenerateOne = async (scenarioId: string) => {
+  const regenerateOne = async (scenarioId: string, useAi: boolean = aiAvailable) => {
     setBusy(scenarioId);
     try {
-      const { scenario, engine, warnings } = await regenerateScenario(sim, scenarioId, { useAi: aiAvailable });
+      const { scenario, engine, warnings } = await regenerateScenario(sim, scenarioId, { useAi });
       mutate((s) => ({
         ...s,
         scenarios: s.scenarios.map((x) => (x.id === scenarioId ? scenario : x)),
@@ -253,10 +253,11 @@ export default function SimulationPage() {
       <ConfirmDialog
         open={confirmRegen}
         onCancel={() => setConfirmRegen(false)}
-        onConfirm={() => void regenerateAll()}
+        onConfirm={() => void regenerateAll(aiAvailable)}
         tone="primary"
         title="Regenerate all three scenarios?"
         confirmLabel={aiAvailable ? "Regenerate with Claude" : "Rebuild with template"}
+        secondary={aiAvailable ? { label: "Use template (offline)", onClick: () => void regenerateAll(false) } : undefined}
         description={
           <>
             Scenario text, estimates and ratings will be replaced. Assumptions you wrote or verified are kept and passed to the generator. Monte Carlo overrides are reset.

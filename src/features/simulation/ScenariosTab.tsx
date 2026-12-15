@@ -18,7 +18,7 @@ export function ScenariosTab(props: WorkspaceProps) {
   if (!scenario) return null;
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Scenario" className="flex flex-wrap gap-2">
           {sim.scenarios.map((s) => (
@@ -55,7 +55,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
     mutate((sim) => ({ ...sim, scenarios: sim.scenarios.map((s) => (s.id === scenario.id ? { ...fn(s), userEdited: true } : s)) }));
 
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <section className="rounded-lg border border-line bg-surface p-5" style={{ boxShadow: `inset 3px 0 0 ${color}` }}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -95,15 +95,15 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
         </div>
       </section>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ItemListPanel title="Potential benefits" items={scenario.benefits} editing={editing} onChange={(benefits) => patch((s) => ({ ...s, benefits }))} />
         <ItemListPanel title="Potential disadvantages" items={scenario.drawbacks} editing={editing} onChange={(drawbacks) => patch((s) => ({ ...s, drawbacks }))} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Panel title="Estimated cost" actions={<ProvenanceBadge source={scenario.cost.source} />}>
           {editing ? (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <div className="grid grid-cols-2 gap-3">
                 <NumberInput aria-label="Cost low" placeholder="Low" min={0} value={scenario.cost.low} onChange={(v) => patch((s) => ({ ...s, cost: { ...s.cost, low: v, source: "user" } }))} />
                 <NumberInput aria-label="Cost high" placeholder="High" min={0} value={scenario.cost.high} onChange={(v) => patch((s) => ({ ...s, cost: { ...s.cost, high: v, source: "user" } }))} />
@@ -119,7 +119,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
         </Panel>
         <Panel title="Time requirements" actions={<ProvenanceBadge source={scenario.time.source} />}>
           {editing ? (
-            <div className="grid gap-3">
+            <div className="grid grid-cols-1 gap-3">
               <div className="grid grid-cols-3 gap-3">
                 <NumberInput aria-label="Duration low (months)" placeholder="Low (mo)" min={0} value={scenario.time.low} onChange={(v) => patch((s) => ({ ...s, time: { ...s.time, low: v, source: "user" } }))} />
                 <NumberInput aria-label="Duration high (months)" placeholder="High (mo)" min={0} value={scenario.time.high} onChange={(v) => patch((s) => ({ ...s, time: { ...s.time, high: v, source: "user" } }))} />
@@ -149,7 +149,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
 
       <RisksPanel risks={scenario.risks} editing={editing} onChange={(risks) => patch((s) => ({ ...s, risks }))} />
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <MilestonesPanel milestones={scenario.milestones} editing={editing} onChange={(milestones) => patch((s) => ({ ...s, milestones }))} />
         <Panel title="Overall assessment" actions={<ProvenanceBadge source={scenario.userEdited ? "user" : scenario.origin} />}>
           {editing ? (
@@ -171,11 +171,11 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
       </div>
 
       <Panel title="Ratings" description="How this scenario performs on each criterion (0–10, higher is better). Edit all scenarios side by side in the Scoring tab.">
-        <ul className="grid gap-3">
+        <ul className="grid grid-cols-1 gap-3">
           {sim.input.criteria.map((c) => {
             const r = scenario.ratings.find((x) => x.criterionId === c.id);
             return (
-              <li key={c.id} className="grid gap-2 border-b border-line/60 pb-3 last:border-0 last:pb-0 sm:grid-cols-[160px_70px_1fr] sm:items-start">
+              <li key={c.id} className="grid grid-cols-1 gap-2 border-b border-line/60 pb-3 last:border-0 last:pb-0 sm:grid-cols-[160px_70px_minmax(0,1fr)] sm:items-start">
                 <span className="text-[13px] font-medium">{c.name}</span>
                 <span className="num text-[13px]">{r?.value != null ? `${r.value}/10` : <span className="text-warn">missing</span>}</span>
                 <span className="flex flex-wrap items-start gap-2 text-xs text-muted">
@@ -201,6 +201,17 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
         footer={
           <>
             <Button variant="ghost" onClick={() => setConfirmRegen(false)}>Cancel</Button>
+            {aiAvailable && (
+              <Button
+                onClick={() => {
+                  setConfirmRegen(false);
+                  setEditing(false);
+                  void regenerateOne(scenario.id, false);
+                }}
+              >
+                Use template (offline)
+              </Button>
+            )}
             <Button
               variant="primary"
               icon={<RefreshCw className="size-3.5" />}
@@ -210,7 +221,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
                 void regenerateOne(scenario.id);
               }}
             >
-              Regenerate
+              {aiAvailable ? "Regenerate with Claude" : "Rebuild with template"}
             </Button>
           </>
         }
@@ -227,7 +238,7 @@ function ItemListPanel({ title, items, editing, onChange }: { title: string; ite
   return (
     <Panel title={title}>
       {items.length === 0 && !editing && <p className="text-xs text-subtle">None listed.</p>}
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {items.map((it) => (
           <li key={it.id} className="flex items-start gap-2">
             {editing ? (
@@ -285,9 +296,9 @@ function AssumptionsPanel({
         </Button>
       }
     >
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {items.map((a) => (
-          <li key={a.id} className="grid gap-2 rounded-md border border-line bg-surface-2/40 p-2.5 sm:grid-cols-[1fr_auto] sm:items-center">
+          <li key={a.id} className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-2/40 p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
             <input
               aria-label="Assumption"
               value={a.text}
@@ -299,7 +310,7 @@ function AssumptionsPanel({
               {a.source === "verified" && a.verificationNote && (
                 <span className="max-w-48 truncate text-[11px] text-subtle" title={a.verificationNote}>{a.verificationNote}</span>
               )}
-              <Select aria-label="Confidence" value={a.confidence} onChange={(e) => set(a.id, { confidence: e.target.value as Level })} className="h-6 w-[104px] text-xs">
+              <Select aria-label="Confidence" value={a.confidence} onChange={(e) => set(a.id, { confidence: e.target.value as Level })} className="h-6 w-[124px] text-xs">
                 <option value="low">Low conf.</option>
                 <option value="medium">Medium conf.</option>
                 <option value="high">High conf.</option>
@@ -373,11 +384,11 @@ function RisksPanel({ risks, editing, onChange }: { risks: Risk[]; editing: bool
   return (
     <Panel title="Potential risks">
       {risks.length === 0 && !editing && <p className="text-xs text-subtle">No risks listed.</p>}
-      <ul className="grid gap-3">
+      <ul className="grid grid-cols-1 gap-3">
         {risks.map((r) => (
           <li key={r.id} className="rounded-md border border-line bg-surface-2/40 p-3">
             {editing ? (
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 <div className="flex gap-2">
                   <Input aria-label="Risk" value={r.text} onChange={(e) => set(r.id, { text: e.target.value })} />
                   <IconButton label="Remove risk" tone="danger" onClick={() => onChange(risks.filter((x) => x.id !== r.id))}>
@@ -427,7 +438,7 @@ function MilestonesPanel({ milestones, editing, onChange }: { milestones: Milest
   const set = (id: string, patch: Partial<Milestone>) => onChange(milestones.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   return (
     <Panel title="Timeline phases" description="Months from the start of the decision.">
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {milestones.map((m) => (
           <li key={m.id}>
             {editing ? (

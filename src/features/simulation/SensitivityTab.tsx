@@ -37,10 +37,10 @@ export function SensitivityTab({ sim, goTo }: WorkspaceProps) {
   if (!target || !report) return null;
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <Panel bodyClassName="p-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <label className="grid gap-1">
+          <label className="grid grid-cols-1 gap-1">
             <span className="text-xs text-muted">Outcome to explain</span>
             <Select value={targetId || targets[0].id} onChange={(e) => setTargetId(e.target.value)} className="w-80 max-w-full">
               {targets.map((t) => (
@@ -65,7 +65,7 @@ export function SensitivityTab({ sim, goTo }: WorkspaceProps) {
         </div>
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartCard
           title="Variable importance"
           description="Share of outcome variation associated with each input, from rank correlation across all trials. ▲ = outcome rises with the input."
@@ -119,9 +119,9 @@ function WeightSweep({ sim }: { sim: WorkspaceProps["sim"] }) {
           <Legend items={sim.scenarios.map((s) => ({ slot: s.slot, name: s.name }))} />
           <div className="mt-3 h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
+              <LineChart data={data} margin={{ top: 22, right: 12, bottom: 8, left: -12 }}>
                 <CartesianGrid vertical={false} stroke="#1e2a36" />
-                <XAxis dataKey="w" type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} {...AXIS} tickLine={false} label={{ value: `${criterion.name} importance`, position: "insideBottom", offset: -2, fill: "#6b7885", fontSize: 11 }} height={36} />
+                <XAxis dataKey="w" type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} {...AXIS} tickLine={false} label={{ value: `${criterion.name} importance`, position: "insideBottom", offset: 0, fill: "#6b7885", fontSize: 11 }} height={40} />
                 <YAxis domain={["auto", "auto"]} {...AXIS} tickLine={false} axisLine={false} width={44} />
                 <ReferenceLine x={criterion.weight} stroke="#e6edf3" strokeOpacity={0.5} label={{ value: "current", position: "top", fill: "#93a1af", fontSize: 10 }} />
                 {sim.scenarios.map((s) => (

@@ -58,9 +58,11 @@ export function SimulationsProvider({ children }: { children: ReactNode }) {
     try {
       let list = await repo.list();
       if (repo.kind === "local" && list.length === 0 && !hasSeededSamples()) {
+        // Mark before the first await: StrictMode (and fast remounts) can run two
+        // loads concurrently, and both would otherwise seed the samples.
+        markSamplesSeeded();
         const samples = buildSampleSimulations();
         for (const s of samples) await repo.save(s);
-        markSamplesSeeded();
         list = await repo.list();
       }
       setSimulations(list);

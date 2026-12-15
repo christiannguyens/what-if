@@ -85,7 +85,7 @@ export function DashboardPage() {
           <button type="button" onClick={dismissOnboarding} aria-label="Dismiss getting started" className="absolute right-3 top-3 inline-flex size-7 items-center justify-center rounded-md text-subtle hover:bg-surface-2 hover:text-fg">
             <X className="size-4" />
           </button>
-          <div className="grid gap-px bg-line md:grid-cols-[1.2fr_repeat(3,1fr)]">
+          <div className="grid grid-cols-1 gap-px bg-line md:grid-cols-[minmax(0,1.2fr)_repeat(3,1fr)]">
             <div className="bg-surface p-5">
               <p className="eyebrow">Getting started</p>
               <h2 className="mt-2 text-[15px] font-semibold">Model a decision in about five minutes</h2>
@@ -253,7 +253,7 @@ function SimulationRow({ sim, onDuplicate, onDelete }: { sim: Simulation; onDupl
         )}
       </div>
       <div className={cn("hidden text-xs text-subtle md:block")}>{relativeTime(sim.updatedAt)}</div>
-      <div className="relative z-10 row-start-1 justify-self-end md:row-auto">
+      <div className="relative z-10 col-start-2 row-start-1 justify-self-end md:col-auto md:row-auto">
         <Menu
           label={`Actions for ${sim.title}`}
           trigger={<MoreHorizontal className="size-4" />}

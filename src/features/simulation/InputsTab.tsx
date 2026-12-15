@@ -43,7 +43,7 @@ export function InputsTab({ sim, mutate, aiAvailable }: WorkspaceProps) {
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <div className="sticky top-24 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface/95 px-4 py-3 backdrop-blur lg:top-12">
         <p className="text-[13px] text-muted">
           {dirty ? "You have unapplied changes." : "Edit the decision, options, priorities and constraints."}

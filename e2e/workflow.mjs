@@ -1,0 +1,216 @@
+// End-to-end workflow through the real UI: create a simulation with the
+// offline template engine, edit it, check persistence, run the analyses,
+// duplicate and delete, then import a dataset, train a model, predict, push
+// the prediction into a scenario and evaluate the model.
+//
+// Usage: node e2e/workflow.mjs [baseUrl]
+// Requires the dev server (npm run dev) and, for the analytics steps, the
+// analytics service on :8000. No Claude calls are made (template engine only).
+import { chromium } from "playwright";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const BASE = process.argv[2] ?? "http://localhost:5173";
+const OUT = fileURLToPath(new URL("./artifacts/", import.meta.url));
+const CSV = fileURLToPath(new URL("../analytics/sample_data/synthetic_relocation_costs.csv", import.meta.url));
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const page = await context.newPage();
+page.setDefaultTimeout(15000);
+const consoleErrors = [];
+page.on("console", (m) => m.type() === "error" && consoleErrors.push(`${page.url()}: ${m.text().slice(0, 300)}`));
+page.on("pageerror", (e) => consoleErrors.push(`pageerror ${page.url()}: ${e.message}`));
+
+const results = [];
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push(["PASS", name]);
+  } catch (e) {
+    results.push(["FAIL", name, e.message.split("\n")[0]]);
+    await page.screenshot({ path: `${OUT}fail-${name.replace(/\W+/g, "-")}.png`, fullPage: true }).catch(() => {});
+  }
+}
+const expect = (cond, msg) => {
+  if (!cond) throw new Error(msg);
+};
+const simCount = () => page.evaluate(() => JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]").length);
+const TITLE = "Open a second studio location?";
+const DATASET = `E2E relocation copy ${Date.now()}`;
+
+await step("wizard creates a simulation with the template engine", async () => {
+  await page.goto(BASE + "/app/new", { waitUntil: "networkidle" });
+  await page.getByLabel("What are you deciding?").fill(TITLE);
+  await page.getByLabel("Your current situation").fill("I run one pottery studio that is fully booked on weekends. A second space is available across town.");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel("Option 1 name").fill("Lease the second space");
+  await page.getByRole("button", { name: "Add option" }).click();
+  await page.getByLabel("Option 2 name").fill("Extend hours at the current studio");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("radio", { name: /Template \(offline\)/ }).click();
+  await page.getByRole("button", { name: "Generate scenarios" }).click();
+  await page.waitForURL(/\/app\/sim\//, { timeout: 30000 });
+  await page.getByRole("heading", { name: TITLE }).waitFor();
+  for (const n of ["Lease the second space", "Extend hours at the current studio"]) {
+    expect(await page.getByText(n).first().isVisible(), `scenario "${n}" not shown`);
+  }
+});
+const simUrl = page.url().split("?")[0];
+
+await step("user options are left unrated by the template engine", async () => {
+  await page.goto(simUrl + "?tab=overview", { waitUntil: "networkidle" });
+  const coverage = await page.getByText("Rated coverage", { exact: true }).locator("..").first().innerText();
+  expect(!/100%/.test(coverage), `expected missing ratings for user options, got: ${coverage}`);
+});
+
+await step("rename persists across reload", async () => {
+  await page.getByTitle("Rename").click();
+  const input = page.getByLabel("Simulation title");
+  await input.fill("Second studio: lease or extend hours?");
+  await input.press("Enter");
+  await page.waitForTimeout(900); // debounced save
+  await page.reload({ waitUntil: "networkidle" });
+  await page.getByRole("heading", { name: "Second studio: lease or extend hours?" }).waitFor();
+});
+
+await step("add an assumption and regenerate keeps it", async () => {
+  await page.goto(simUrl + "?tab=scenarios", { waitUntil: "networkidle" });
+  const assumption = "The landlord accepts a 12-month lease";
+  await page.getByPlaceholder(/Add an assumption/).fill(assumption);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  // Assumption rows are inline-editable fields, so match on their value.
+  await page.waitForFunction((t) => [...document.querySelectorAll("input, textarea")].some((el) => el.value === t), assumption);
+  await page.getByRole("button", { name: /Regenerate with my assumptions/ }).click();
+  // Choose the offline engine so the test never calls Claude.
+  await page.getByRole("dialog").getByRole("button", { name: /Use template \(offline\)|Rebuild with template/ }).click();
+  await page.getByText(/Regenerated "/).first().waitFor();
+  await page.waitForTimeout(900);
+  // Assumption rows are inline inputs, so check the stored scenario.
+  const kept = await page.evaluate((text) => {
+    const sims = JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]");
+    return sims.some((s) => s.scenarios.some((sc) => sc.assumptions.some((a) => a.text === text && a.source === "user")));
+  }, assumption);
+  expect(kept, "user assumption was not preserved after regeneration");
+});
+
+await step("changing a priority weight updates the score", async () => {
+  await page.goto(simUrl + "?tab=scoring", { waitUntil: "networkidle" });
+  const ranking = page.getByText("Live ranking").locator("xpath=ancestor::section[1]");
+  const before = await ranking.innerText();
+  const slider = page.getByRole("slider").first();
+  await slider.focus();
+  for (let i = 0; i < 10; i++) await slider.press("ArrowLeft");
+  await page.waitForTimeout(300);
+  expect((await ranking.innerText()) !== before, "ranking text did not change after moving a weight");
+});
+
+await step("Monte Carlo runs and a new seed changes the run", async () => {
+  await page.goto(simUrl + "?tab=simulate", { waitUntil: "networkidle" });
+  await page.getByText(/5,000 trials/).first().waitFor();
+  const seed = page.getByLabel("Random seed");
+  const before = await seed.inputValue();
+  await page.getByRole("button", { name: "New seed" }).click();
+  await page.waitForTimeout(500);
+  expect((await seed.inputValue()) !== before, "seed unchanged");
+});
+
+await step("sensitivity tab explains the most influential input", async () => {
+  await page.goto(simUrl + "?tab=sensitivity", { waitUntil: "networkidle" });
+  await page.getByText("Variable importance").waitFor();
+  await page.getByText(/most influential input/).waitFor();
+});
+
+await step("duplicate then delete from the simulation menu", async () => {
+  const start = await simCount();
+  await page.goto(simUrl, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: /actions|more/i }).last().click();
+  await page.getByRole("menuitem", { name: "Duplicate" }).click();
+  await page.waitForTimeout(900);
+  expect((await simCount()) === start + 1, `duplicate: expected ${start + 1}, got ${await simCount()}`);
+  await page.getByRole("button", { name: /actions|more/i }).last().click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await page.waitForURL(/\/app\/?$/);
+  await page.waitForTimeout(900);
+  expect((await simCount()) === start, `delete: expected ${start}, got ${await simCount()}`);
+});
+
+await step("import a CSV declared as synthetic", async () => {
+  await page.goto(BASE + "/app/analytics", { waitUntil: "networkidle" });
+  await page.locator('input[type="file"]').setInputFiles(CSV);
+  await page.getByLabel("Name").fill(DATASET);
+  await page.locator("label", { hasText: "Generated or simulated" }).click();
+  await page.getByLabel("Source").fill("Copy of the bundled synthetic sample, uploaded by the e2e test");
+  await page.getByRole("button", { name: "Import & validate" }).click();
+  await page.getByText(DATASET).first().waitFor();
+});
+
+await step("train a regression model", async () => {
+  await page.getByRole("button", { name: "Train a model" }).first().click();
+  const ds = page.getByLabel("Dataset");
+  const value = await ds.locator("option", { hasText: DATASET }).getAttribute("value");
+  await ds.selectOption(value);
+  await page.getByRole("radio", { name: "Regression" }).or(page.getByRole("button", { name: "Regression" })).first().click();
+  await page.getByLabel(/Target/).selectOption("total_cost_usd");
+  await page.getByRole("button", { name: "Train & evaluate" }).click();
+  await page.getByText(/baseline/i).first().waitFor({ timeout: 60000 });
+  await page.getByRole("button", { name: "Predict" }).waitFor({ timeout: 30000 });
+});
+
+await step("predict and link the interval to a scenario", async () => {
+  const predictPanel = page.getByText("Enter feature values for one case").locator("xpath=ancestor::section[1]");
+  const fields = predictPanel.locator("label");
+  const values = { distance_km: "1500", household_size: "3", home_size_sqft: "1800", has_pets: "1", season: "summer" };
+  for (let i = 0; i < (await fields.count()); i++) {
+    const name = (await fields.nth(i).locator("span").first().innerText()).trim();
+    if (values[name]) await fields.nth(i).locator("input").fill(values[name]);
+  }
+  await page.getByRole("button", { name: "Predict" }).click();
+  await page.getByText("80% interval").first().waitFor();
+  await page.getByRole("button", { name: "Use in a scenario" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/trained on synthetic data/i).waitFor();
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await page.getByText("Linked to scenario").waitFor();
+});
+
+await step("evaluate against another dataset", async () => {
+  await page.getByRole("button", { name: "Evaluate" }).click();
+  await page.getByText(/rows evaluated/).waitFor({ timeout: 30000 });
+});
+
+await step("linked scenario shows the model-sourced cost", async () => {
+  await page.waitForTimeout(900);
+  const sims = await page.evaluate(() => JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]"));
+  const linked = sims.find((s) => s.scenarios.some((sc) => sc.cost?.source === "model"));
+  expect(linked, "no scenario has a model-sourced cost");
+  const override = Object.values(linked.analysis?.overrides ?? {}).find((o) => o.source === "model");
+  expect(override?.distribution?.kind === "normal", "Monte Carlo override missing or not Normal");
+  await page.goto(`${BASE}/app/sim/${linked.id}?tab=simulate`, { waitUntil: "networkidle" });
+  await page.getByRole("radio", { name: "Cost" }).or(page.getByRole("button", { name: "Cost", exact: true })).first().click();
+  await page.getByText(/trained on SYNTHETIC data/).first().waitFor();
+});
+
+await page.screenshot({ path: `${OUT}workflow-final.png`, fullPage: true });
+
+// Remove what this run created in the analytics service.
+await step("clean up test dataset and models", async () => {
+  const api = "http://localhost:8000";
+  const models = await (await fetch(`${api}/models`)).json();
+  const datasets = await (await fetch(`${api}/datasets`)).json();
+  const ds = (datasets.datasets ?? datasets).find((d) => d.name === DATASET);
+  expect(ds, "test dataset not found");
+  for (const m of (models.models ?? models).filter((m) => m.dataset_id === ds.id)) await fetch(`${api}/models/${m.id}`, { method: "DELETE" });
+  expect((await fetch(`${api}/datasets/${ds.id}`, { method: "DELETE" })).ok, "dataset delete failed");
+});
+await browser.close();
+
+for (const r of results) console.log(r.join("  "));
+if (consoleErrors.length) console.log("\nConsole errors:\n" + [...new Set(consoleErrors)].join("\n"));
+const failed = results.filter((r) => r[0] === "FAIL").length;
+console.log(`\n${results.length - failed}/${results.length} steps passed`);
+process.exitCode = failed || consoleErrors.length ? 1 : 0;

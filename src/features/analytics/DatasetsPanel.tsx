@@ -35,7 +35,7 @@ export function DatasetsPanel({ datasets, onChanged, onTrain }: { datasets: Data
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="grid min-w-0 content-start gap-6">
         <Panel title="Datasets" description="Every dataset declares its provenance and source. Synthetic samples can't be deleted." bodyClassName="p-0">
           {datasets.length === 0 ? (
@@ -118,11 +118,11 @@ function DatasetDetailView({ detail, onTrain }: { detail: DatasetDetail; onTrain
       description={<>Source: {detail.source}{detail.notes ? ` · ${detail.notes}` : ""}</>}
       actions={<Button size="sm" variant="primary" onClick={onTrain}>Train a model</Button>}
     >
-      <div className="grid gap-5">
+      <div className="grid grid-cols-1 gap-5">
         {detail.issues.length > 0 && (
           <div>
             <p className="eyebrow mb-2">Validation report</p>
-            <ul className="grid gap-1.5">
+            <ul className="grid grid-cols-1 gap-1.5">
               {detail.issues.map((i, k) => {
                 const Icon = i.severity === "error" ? XCircle : i.severity === "warning" ? AlertTriangle : Info;
                 return (
@@ -237,7 +237,7 @@ function ImportForm({ onImported }: { onImported: (d: DatasetSummary) => Promise
 
   return (
     <Panel title="Import CSV" description="Up to 10 MB. You'll get a validation report for missing values, malformed rows, mixed types and duplicates." className="self-start">
-      <form onSubmit={submit} className="grid gap-4">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-4">
         <label className={cn("flex cursor-pointer flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-6 text-center transition-colors", file ? "border-accent/50 bg-accent-soft/40" : "border-line-strong hover:border-[#36475a]")}>
           <FileUp className="size-5 text-muted" aria-hidden />
           <span className="text-[13px] text-fg">{file ? file.name : "Choose a .csv file"}</span>
