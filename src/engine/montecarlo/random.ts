@@ -7,6 +7,30 @@
  */
 import type { Distribution } from "../../types/domain";
 
+/**
+ * Derives a 32-bit seed for one named stream from the run's seed.
+ * Each Monte Carlo variable draws from its own stream, so changing one
+ * input (or adding one) leaves every other variable's draws unchanged and
+ * before/after comparisons differ only where the inputs differ.
+ * The run seed is hashed as text, so large or negative seeds do not wrap
+ * onto each other the way `seed >>> 0` would.
+ */
+export function streamSeed(seed: number, stream: string): number {
+  const text = `${Math.trunc(seed)}|${stream}`;
+  // FNV-1a over UTF-16 code units, then the murmur3 finalizer to spread the bits.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 export class Rng {
   private state: number;
   private spare: number | null = null;

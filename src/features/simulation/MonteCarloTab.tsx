@@ -112,7 +112,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
                 <p className="mt-0.5 text-lg font-semibold tracking-tight text-muted">{s.score.p90.toFixed(0)}</p>
               </div>
             </div>
-            <p className="mt-3 text-xs text-muted">Ranked first in <span className="num text-fg">{(s.winProbability * 100).toFixed(1)}%</span> of trials</p>
+            <p className="mt-3 text-xs text-muted">Highest score in <span className="num text-fg">{Math.round(s.winProbability * 100)}%</span> of trials</p>
           </div>
         ))}
       </div>
@@ -130,10 +130,10 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
           table={<OutcomeTable scenarios={result.scenarios} pick={(s) => s.score} />}
         />
         <ChartCard
-          title="Probability of ranking first"
-          description="Share of trials in which each scenario had the highest score."
+          title="How often each scenario scored highest"
+          description="Share of trials in which each scenario had the highest score. Exact ties are split evenly."
           chart={<WinProbabilityBar scenarios={result.scenarios} />}
-          table={<DataTable head={["Scenario", "Ranked first"]} rows={result.scenarios.map((s) => [s.name, `${(s.winProbability * 100).toFixed(1)}%`])} />}
+          table={<DataTable head={["Scenario", "Highest score in"]} rows={result.scenarios.map((s) => [s.name, `${Math.round(s.winProbability * 100)}%`])} />}
         />
       </div>
 
@@ -176,7 +176,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
                       <DifferenceHistogram comparison={c} altSlot={alt.slot} />
                     </>
                   }
-                  table={<DataTable head={["Statistic", "Value"]} rows={[["P(alternative better)", `${(c.probAlternativeBetter * 100).toFixed(1)}%`], ["P10", c.diff.p10.toFixed(2)], ["Median", c.diff.p50.toFixed(2)], ["P90", c.diff.p90.toFixed(2)], ["Mean", c.diff.mean.toFixed(2)], ["SD", c.diff.sd.toFixed(2)]]} />}
+                  table={<DataTable head={["Statistic", "Value"]} rows={[["P(alternative better; ties count half)", `${Math.round(c.probAlternativeBetter * 100)}%`], ["P10", c.diff.p10.toFixed(2)], ["Median", c.diff.p50.toFixed(2)], ["P90", c.diff.p90.toFixed(2)], ["Mean", c.diff.mean.toFixed(2)], ["SD", c.diff.sd.toFixed(2)]]} />}
                 />
               );
             })}
@@ -207,14 +207,14 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
 
       <Panel
         title="Uncertain variables"
-        description="Every rating, weight, cost and duration can carry a probability distribution. Defaults come from each rating's confidence and each estimate's range. Cost and duration change the score only through a cost or duration criterion. Edit any of them and the simulation reruns instantly."
+        description="Every rating, weight, cost and duration can carry a probability distribution. Defaults: a rating spreads ±1 (high confidence), ±2 (medium) or ±3 (low) around its value as a triangular distribution, cut at 0 and 10; a missing rating is anywhere from 0 to 10; a cost or duration range is triangular between its low and high ends, peaking in the middle. Cost and duration change the score only through a cost or duration criterion. Edit any of them and the simulation reruns instantly."
       >
         <UncertaintyEditor variables={result.layout.variables} scenarioNames={names} onOverride={setOverride} onReset={() => setSettings({ overrides: {} })} />
       </Panel>
 
       <Callout tone="info" title="How to read this">
         <span>
-          Each trial draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. The same seed and settings always reproduce the same results.
+          Each trial draws every variable from its distribution and recomputes the weighted scores. Percentages show how often outcomes occurred <em>within this model</em>, given the uncertainty you specified. They are not real-world probabilities. Every variable is drawn independently. If your ratings share a bias (for example, you rated every option a little optimistically), the real gap between options is likely <em>less</em> uncertain than shown here. The same seed and settings always reproduce the same results, and each variable has its own random stream, so changing one input leaves the other inputs' draws unchanged.
         </span>
       </Callout>
     </div>

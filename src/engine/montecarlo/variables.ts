@@ -3,20 +3,45 @@
  *
  * Defaults come straight from data the user (or AI) already provided:
  *  - a criterion rating r with confidence spread s → Triangular(r−s, r, r+s),
+ *    where s = 1 (high confidence), 2 (medium) or 3 (low),
  *    with the window cut at 0 and 10. The most likely value stays at r, so
  *    near the ends of the scale the uncertainty is one-sided and the average
  *    draw sits slightly inside the scale (e.g. a 10 at ±2 averages 9.33).
  *  - a missing rating → Uniform(0, 10)
  *  - a cost/duration range [low, high] → Triangular(low, mid, high). A range
  *    with only one end is not simulated: a single bound is not an estimate.
- *  - weights are fixed unless weight uncertainty is turned on (±p%)
+ *  - weights are fixed unless weight uncertainty is turned on: then
+ *    Triangular(w(1−p), w, w(1+p)), symmetric even near 100, since only
+ *    the weights' ratios matter
  *  - criteria derived from cost or duration (engine/derived.ts) have no rating
  *    variable of their own: each trial converts the sampled cost/duration.
- * Every variable is treated as independent of the others.
- * Users can override any variable; overrides are stored on the simulation.
+ * Every variable is treated as independent of the others. In reality rating
+ * errors are often shared (e.g. one optimistic rater), so differences between
+ * scenarios are likely somewhat less uncertain than these runs show; the UI
+ * says so.
+ * Users can override any variable; overrides are stored on the simulation and
+ * kept inside the variable's bounds.
  */
 import type { AnalysisSettings, CriterionRating, Distribution, Level, Provenance, Simulation } from "../../types/domain";
 import { sanitizeDistribution } from "./random";
+
+/** Moves a distribution's parameters inside hard bounds (a Normal is truncated at them). */
+export function clampDistribution(d: Distribution, bounds: { min: number | null; max: number | null }): Distribution {
+  const c = (x: number) => Math.min(bounds.max ?? Infinity, Math.max(bounds.min ?? -Infinity, x));
+  switch (d.kind) {
+    case "fixed":
+      return { ...d, value: c(d.value) };
+    case "uniform":
+      return { ...d, min: c(d.min), max: c(d.max) };
+    case "triangular":
+      return { ...d, min: c(d.min), mode: c(d.mode), max: c(d.max) };
+    case "normal": {
+      const min = bounds.min == null ? d.min : d.min == null ? bounds.min : c(d.min);
+      const max = bounds.max == null ? d.max : d.max == null ? bounds.max : c(d.max);
+      return { ...d, mean: d.mean, min, max };
+    }
+  }
+}
 import { scenarioLetter } from "../defaults";
 import { criterionKind, estimateOf } from "../derived";
 
@@ -98,7 +123,7 @@ export function buildVariables(sim: Simulation, settings: AnalysisSettings = ana
     const { baseSource, ...rest } = v;
     vars.push({
       ...rest,
-      distribution: sanitizeDistribution(override?.distribution ?? v.defaultDistribution),
+      distribution: clampDistribution(sanitizeDistribution(override?.distribution ?? v.defaultDistribution), v.bounds),
       overridden: Boolean(override),
       source: override?.source ?? baseSource,
       note: override?.note,
@@ -117,9 +142,10 @@ export function buildVariables(sim: Simulation, settings: AnalysisSettings = ana
       unit: "/100",
       defaultDistribution:
         pct > 0 && w > 0
-          ? { kind: "triangular", min: Math.max(0, w * (1 - pct)), mode: w, max: Math.min(100, w * (1 + pct)) }
+          ? { kind: "triangular", min: w * (1 - pct), mode: w, max: w * (1 + pct) }
           : { kind: "fixed", value: w },
-      bounds: { min: 0, max: 100 },
+      // No upper cap: weights are relative, and a cap at 100 would skew the draws of a weight near it.
+      bounds: { min: 0, max: null },
       baseSource: "user",
     });
   }

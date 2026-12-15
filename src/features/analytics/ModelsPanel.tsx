@@ -442,8 +442,10 @@ function unitHint(model: ModelRecord): { currency: string | null; time: TimeUnit
 /**
  * Push a regression prediction into a scenario's cost or duration, labeled
  * with provenance. The model's distribution is stored as a Monte Carlo
- * override (unrounded); the scenario's range shows the model's 80% interval,
- * and the previous range is kept in the basis note.
+ * override (unrounded). The scenario's range shows the model's 95% interval
+ * when there is one (else the 80% interval), so that if the override is
+ * reset, the triangular default over that range is not narrower than the
+ * model's uncertainty. The previous range is kept in the basis note.
  */
 function LinkToScenarioDialog({
   open,
@@ -483,8 +485,9 @@ function LinkToScenarioDialog({
   // Convert to the scenario's unit (months for duration).
   const factor = field === "time" ? MONTHS_PER[timeUnit] : 1;
   const mean = value * factor;
-  const lo = Math.max(0, lower80 * factor);
-  const hi = Math.max(0, upper80 * factor);
+  const wide = lower95 != null && upper95 != null;
+  const lo = Math.max(0, (wide ? lower95 : lower80) * factor);
+  const hi = Math.max(0, (wide ? upper95 : upper80) * factor);
   // σ from whichever interval implies the wider spread: a Normal fitted to the
   // 80% interval alone understates the tails when errors are heavy-tailed.
   // Never rounded, so a small σ stays small rather than becoming zero.
@@ -492,7 +495,7 @@ function LinkToScenarioDialog({
   const sd95 = lower95 != null && upper95 != null ? (upper95 - lower95) / (2 * NORMAL_Z95) : 0;
   const sd = Math.max(1e-9, Math.max(sd80, sd95) * factor);
   const unitLabel = field === "time" ? (timeUnit === "months" ? "months" : `${timeUnit} → months`) : currency;
-  const note = `${model.name} v${model.version} · 80% interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
+  const note = `${model.name} v${model.version} · ${wide ? "95%" : "80%"} interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
   const counted = sim?.input.criteria.some((c) => c.kind === field) ?? false;
 
   const apply = () => {
@@ -589,7 +592,7 @@ function LinkToScenarioDialog({
             </label>
           )}
           <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
-            Prediction {fmtMetric(mean)} · 80% interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
+            Prediction {fmtMetric(mean)} · {wide ? "95%" : "80%"} interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
           </p>
           {warnings.length > 0 && (
             <Callout tone="warn" title="This prediction came with warnings">

@@ -1,17 +1,20 @@
 /**
  * Monte Carlo simulation of scenario outcomes.
  *
- * Each trial draws every uncertain variable once (in a fixed order, so runs
- * are reproducible for a given seed) and recomputes:
+ * Each trial draws every uncertain variable once and recomputes:
  *   score_s = Σ_c w_c · r_{s,c} / Σ_c w_c × 10      (0–100, same formula as the scoring engine)
  *   cost_s, duration_s                               (when estimated)
  * For criteria derived from cost or duration, r_{s,c} is computed from that
  * trial's cost_s or duration_s (engine/derived.ts).
  * Weights are shared across scenarios within a trial: priorities are the
  * person's, not the scenario's.
+ *
+ * Every variable has its own random stream, seeded from the run seed and the
+ * variable's key, so the same seed reproduces a run exactly and editing one
+ * input does not reshuffle the draws of the others.
  */
 import type { AnalysisSettings, Simulation } from "../../types/domain";
-import { Rng, sample } from "./random";
+import { Rng, sample, streamSeed } from "./random";
 import { analysisSettings, buildVariables, type UncertainVariable } from "./variables";
 import { criterionKind, derivedRating, derivedScale, type DerivedScale } from "../derived";
 
@@ -49,6 +52,7 @@ export interface Comparison {
   alternativeId: string;
   /** Distribution of (alternative − baseline) score. */
   diff: Stats;
+  /** Share of trials in which the alternative scored higher; exact ties count as half, as in win probabilities. */
   probAlternativeBetter: number;
   histogram: Array<{ x0: number; x1: number; count: number }>;
 }
@@ -198,7 +202,7 @@ export function runMonteCarlo(sim: Simulation, override?: Partial<AnalysisSettin
   const trials = Math.max(MIN_TRIALS, Math.min(MAX_TRIALS, Math.round(settings.trials)));
   const layout = buildLayout(sim, settings);
   const { variables } = layout;
-  const rng = new Rng(settings.seed);
+  const streams = variables.map((v) => new Rng(streamSeed(settings.seed, v.key)));
   const S = sim.scenarios.length;
 
   const variableSamples = variables.map(() => new Float64Array(trials));
@@ -209,7 +213,7 @@ export function runMonteCarlo(sim: Simulation, override?: Partial<AnalysisSettin
 
   for (let t = 0; t < trials; t++) {
     for (let i = 0; i < variables.length; i++) {
-      const x = clampToBounds(sample(variables[i].distribution, rng), variables[i]);
+      const x = clampToBounds(sample(variables[i].distribution, streams[i]), variables[i]);
       values[i] = x;
       variableSamples[i][t] = x;
     }
@@ -262,7 +266,8 @@ export function runMonteCarlo(sim: Simulation, override?: Partial<AnalysisSettin
             let better = 0;
             for (let t = 0; t < trials; t++) {
               diff[t] = scoreSamples[i][t] - scoreSamples[baselineIdx][t];
-              if (diff[t] > 0) better++;
+              if (diff[t] > 1e-12) better += 1;
+              else if (Math.abs(diff[t]) <= 1e-12) better += 0.5;
             }
             const stats = computeStats(diff);
             const dBins = makeBins(stats.min, stats.max, 30);

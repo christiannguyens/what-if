@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Distribution, DistributionOverride, Simulation } from "../../types/domain";
-import { Rng, mean, normalInverse, quantile, sample, variance } from "./random";
+import { Rng, mean, normalInverse, quantile, sample, streamSeed, variance } from "./random";
 import { runMonteCarlo, computeStats } from "./monteCarlo";
 import { analyzeSensitivity, spearman } from "./sensitivity";
-import { buildVariables, ratingKey } from "./variables";
+import { buildVariables, costKey, ratingKey, weightKey } from "./variables";
 import { buildSampleSimulations } from "../../data/samples";
 import { computeScoreReport } from "../scoring";
 
@@ -140,9 +140,86 @@ describe("sensitivity analysis", () => {
     const result = runMonteCarlo(sim, { seed: 3, trials: 1500, baselineScenarioId: sim.scenarios[0].id });
     const report = analyzeSensitivity(result, { kind: "diff", baselineId: sim.scenarios[0].id, alternativeId: sim.scenarios[2].id });
     expect(report.importance.length).toBeGreaterThan(0);
+    // Raw ρ² values are not rescaled: with independent inputs they sum to about
+    // 1 or less, plus sampling noise; the reported total is capped at 1.
     const shares = report.importance.reduce((s, e) => s + e.share, 0);
-    expect(shares).toBeLessThanOrEqual(1.0000001);
+    expect(shares).toBeLessThan(1.05);
+    expect(report.explained).toBeLessThanOrEqual(1);
     // Ratings of the uninvolved scenario cannot affect this gap.
     expect(report.tornado.some((t) => t.variable.scenarioId === sim.scenarios[1].id)).toBe(false);
+  });
+});
+
+describe("simulation fidelity", () => {
+  const base = () => buildSampleSimulations()[0];
+  const withOverrides = (sim: Simulation, overrides: Record<string, DistributionOverride>, extra: Partial<NonNullable<Simulation["analysis"]>> = {}): Simulation => ({
+    ...sim,
+    analysis: { seed: 11, trials: 2000, baselineScenarioId: null, weightUncertaintyPct: 0, overrides, ...extra },
+  });
+
+  it("gives each variable its own stream, so editing one input leaves the others' draws unchanged", () => {
+    const sim = base();
+    const s0 = sim.scenarios[0];
+    const c0 = sim.input.criteria[0];
+    const before = runMonteCarlo(withOverrides(sim, {}));
+    const after = runMonteCarlo(
+      withOverrides(sim, { [ratingKey(s0.id, c0.id)]: { distribution: { kind: "normal", mean: 4, sd: 1, min: 0, max: 10 }, source: "user" } }),
+    );
+    const keys = before.layout.variables.map((v) => v.key);
+    let compared = 0;
+    keys.forEach((k, i) => {
+      if (k === ratingKey(s0.id, c0.id)) return;
+      const j = after.layout.variables.findIndex((v) => v.key === k);
+      expect(Array.from(after.variableSamples[j])).toEqual(Array.from(before.variableSamples[i]));
+      compared++;
+    });
+    expect(compared).toBeGreaterThan(5);
+    // The edited variable itself did change.
+    const k = keys.indexOf(ratingKey(s0.id, c0.id));
+    expect(Array.from(after.variableSamples[k])).not.toEqual(Array.from(before.variableSamples[k]));
+  });
+
+  it("does not let different seeds collide through 32-bit wrap-around", () => {
+    expect(streamSeed(0, "x")).not.toBe(streamSeed(2 ** 32, "x"));
+    expect(streamSeed(-1, "x")).not.toBe(streamSeed(2 ** 32 - 1, "x"));
+    expect(streamSeed(5, "a")).not.toBe(streamSeed(5, "b"));
+    expect(streamSeed(5, "a")).toBe(streamSeed(5, "a"));
+  });
+
+  it("perturbs a weight near 100 symmetrically", () => {
+    const sim = base();
+    sim.input.criteria = sim.input.criteria.map((c, i) => ({ ...c, weight: i === 0 ? 100 : c.weight }));
+    const r = runMonteCarlo(withOverrides(sim, {}, { weightUncertaintyPct: 30, trials: 20000 }));
+    const i = r.layout.variables.findIndex((v) => v.key === weightKey(sim.input.criteria[0].id));
+    expect(computeStats(r.variableSamples[i]).mean).toBeCloseTo(100, 0);
+    expect(computeStats(r.variableSamples[i]).max).toBeGreaterThan(110);
+  });
+
+  it("keeps overrides inside the variable's bounds", () => {
+    const sim = base();
+    const s0 = sim.scenarios[0];
+    const c0 = sim.input.criteria[0];
+    const vars = buildVariables(
+      withOverrides(sim, {
+        [ratingKey(s0.id, c0.id)]: { distribution: { kind: "triangular", min: -4, mode: 12, max: 20 }, source: "user" },
+        [costKey(s0.id)]: { distribution: { kind: "normal", mean: 100, sd: 500, min: null, max: null }, source: "user" },
+      }),
+    );
+    expect(vars.find((v) => v.key === ratingKey(s0.id, c0.id))!.distribution).toEqual({ kind: "triangular", min: 0, mode: 10, max: 10 });
+    expect(vars.find((v) => v.key === costKey(s0.id))!.distribution).toMatchObject({ kind: "normal", min: 0, max: null });
+  });
+
+  it("counts exact ties as half in 'better than baseline', as win probabilities do", () => {
+    const sim = base();
+    const [a, b] = sim.scenarios;
+    // Two identical, fixed scenarios: every trial is a tie.
+    const fixed: Record<string, DistributionOverride> = {};
+    for (const c of sim.input.criteria) {
+      fixed[ratingKey(a.id, c.id)] = { distribution: { kind: "fixed", value: 6 }, source: "user" };
+      fixed[ratingKey(b.id, c.id)] = { distribution: { kind: "fixed", value: 6 }, source: "user" };
+    }
+    sim.input.criteria = sim.input.criteria.map((c) => ({ ...c, kind: "rated" as const }));
+    const r = runMonteCarlo(withOverrides(sim, fixed, { baselineScenarioId: a.id }));
+    expect(r.comparisons.find((c) => c.alternativeId === b.id)!.probAlternativeBetter).toBe(0.5);
   });
 });

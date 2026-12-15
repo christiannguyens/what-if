@@ -31,11 +31,31 @@ function round(x: number) {
   return Math.round(x * 100) / 100;
 }
 
-function DistributionFields({ d, onChange, unit }: { d: Distribution; onChange: (d: Distribution) => void; unit: string }) {
-  const num = (label: string, value: number | null, set: (v: number) => void) => (
+function DistributionFields({
+  d,
+  onChange,
+  unit,
+  bounds,
+}: {
+  d: Distribution;
+  onChange: (d: Distribution) => void;
+  unit: string;
+  bounds: UncertainVariable["bounds"];
+}) {
+  // Values outside the variable's hard bounds (e.g. a rating above 10) are pulled back inside.
+  const clamp = (v: number) => Math.min(bounds.max ?? Infinity, Math.max(bounds.min ?? -Infinity, v));
+  const num = (label: string, value: number | null, set: (v: number) => void, free = false) => (
     <label className="grid grid-cols-1 gap-0.5">
       <span className="text-[10px] uppercase tracking-wider text-subtle">{label}</span>
-      <NumberInput aria-label={label} value={value} step={0.1} onChange={(v) => v != null && set(v)} className="h-7 w-24 text-xs" />
+      <NumberInput
+        aria-label={label}
+        value={value}
+        step={0.1}
+        min={free ? 0 : bounds.min ?? undefined}
+        max={free ? undefined : bounds.max ?? undefined}
+        onChange={(v) => v != null && set(free ? v : clamp(v))}
+        className="h-7 w-24 text-xs"
+      />
     </label>
   );
   return (
@@ -57,7 +77,7 @@ function DistributionFields({ d, onChange, unit }: { d: Distribution; onChange: 
       {d.kind === "normal" && (
         <>
           {num("Mean", d.mean, (v) => onChange({ ...d, mean: v }))}
-          {num("Std dev", d.sd, (v) => onChange({ ...d, sd: Math.max(0, v) }))}
+          {num("Std dev", d.sd, (v) => onChange({ ...d, sd: Math.max(0, v) }), true)}
         </>
       )}
       <span className="pb-1.5 text-[11px] text-subtle">{unit}</span>
@@ -137,7 +157,7 @@ export function UncertaintyEditor({
                   ))}
                 </Select>
                 <div>
-                  <DistributionFields d={v.distribution} unit={v.unit} onChange={(d) => onOverride(v.key, { distribution: d, source: "user", note: v.note })} />
+                  <DistributionFields d={v.distribution} unit={v.unit} bounds={v.bounds} onChange={(d) => onOverride(v.key, { distribution: d, source: "user", note: v.note })} />
                   {v.note && <p className="mt-1 text-[11px] text-prov-model">{v.note}</p>}
                 </div>
                 <div className="flex items-center gap-2 justify-self-end">
