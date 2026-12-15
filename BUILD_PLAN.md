@@ -61,6 +61,22 @@ Product decisions (from the initial interview):
 | Q5 | Failure-mode checks: analytics offline, AI endpoint error, corrupt local storage | P1 | Q2 | Each shows a clear message; no crash | COMPLETE |
 | Q6 | Production build: vendor chunk splitting; charts library not loaded on landing/dashboard | P2 | M1 | `vite build` has no size warning; smoke test passes on `vite preview` | COMPLETE |
 
+## Phase 4 — Deployment preparation (branch `deploy/prep`, not deployed)
+
+| ID | Task | Pri | Depends on | Acceptance criteria | Status |
+|---|---|---|---|---|---|
+| D1 | Gemini provider with template fallback; Claude still selectable | P0 | M4 | Unit tests with a fake client cover success, blocks, truncation, bad JSON, wrong count, 429/403/404 | TESTING |
+| D2 | Vercel function `api/generate-scenarios.js` with origin, JSON, size and per-IP checks | P0 | D1 | Handler tests pass; built bundle loads in Node; CI checks the bundle is current | TESTING |
+| D3 | Production endpoints: AI on same origin, no localhost analytics default | P0 | — | Unit tests for production env; `e2e/production.mjs` passes on `vite preview` | COMPLETE |
+| D4 | Analytics for Render: `render.yaml`, CORS regex, origin enforcement, ephemeral-storage flag | P0 | — | pytest green (44); UI shows waking and temporary-storage states | TESTING |
+| D5 | `vercel.json`: SPA fallback, headers, function duration | P0 | — | Valid JSON; deep links work on `vite preview` | TESTING |
+| D6 | PWA: manifest, icons, Home Screen meta tags | P1 | — | Manifest and icons served with correct types | COMPLETE |
+| D7 | Mobile: 16px fields, larger sliders on touch screens | P1 | — | No field under 16px and no overflow on an iPhone viewport | COMPLETE |
+| D8 | Secret scan of `dist/` and `api/` in CI | P0 | — | Clean build passes; a planted key fails | COMPLETE |
+| D9 | DEPLOYMENT.md | P0 | D1–D8 | Exact steps, env vars, costs, privacy notes | COMPLETE |
+
+TESTING for D1, D2, D4 and D5 means the live services (Vercel, Render, a real Gemini key) have not been used: nothing has been deployed and no Gemini request has been made.
+
 ### What TESTING means here
 
 These items are implemented and type-checked, but parts of them need credentials this build did not use:
@@ -99,3 +115,6 @@ Bugs found and fixed:
 - **`cn()` merges Tailwind classes** so that component overrides are deterministic.
 - **E2E tests use the template engine only** and intercept the AI endpoint for failure tests. They never spend API credit.
 - **The analytics service is a separate FastAPI process** (`analytics/`), called from the React app over HTTP. Monte Carlo and sensitivity run in the browser, so they work without the service.
+- **Gemini is the preferred production provider** (free tier, no required payment). The provider is chosen on the server from env vars; the browser only sees `provider` in the health response, for labels.
+- **The Vercel function is a committed bundle** (`api/generate-scenarios.js`, built by `scripts/build-api.mjs` with npm packages external). This avoids depending on how Vercel compiles cross-directory TypeScript imports; CI fails if it is stale.
+- **Abuse protection without auth:** same-origin POST only, JSON only, 200 kB cap, best-effort per-IP limit. A no-billing Gemini key bounds the worst case to free quota.

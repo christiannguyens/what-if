@@ -41,7 +41,11 @@ Regenerate the synthetic sample data (deterministic):
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ANALYTICS_DATA_DIR` | `analytics/storage` | Where uploaded datasets and trained models are stored (gitignored). |
-| `ANALYTICS_CORS_ORIGINS` | *(empty)* | Extra comma-separated CORS origins. The dev server (`localhost:5173`) and `vite preview` (`localhost:4173`), on both `localhost` and `127.0.0.1`, are always allowed. |
+| `ANALYTICS_CORS_ORIGINS` | *(empty)* | Extra comma-separated CORS origins. The dev server (`localhost:5173`) and `vite preview` (`localhost:4173`), on both `localhost` and `127.0.0.1`, are allowed unless `ANALYTICS_CORS_INCLUDE_LOCALHOST=false`. |
+| `ANALYTICS_CORS_ORIGIN_REGEX` | *(empty)* | Optional regex an origin must fully match to be allowed (e.g. Vercel preview URLs). |
+| `ANALYTICS_CORS_INCLUDE_LOCALHOST` | `true` | `false` drops the localhost development origins (for public deployments). |
+| `ANALYTICS_ENFORCE_ORIGIN` | `false` | `true` rejects POST/PUT/PATCH/DELETE requests whose `Origin` is not allowed (403). CORS alone does not stop a foreign page from *sending* a multipart upload. |
+| `ANALYTICS_EPHEMERAL_STORAGE` | `false` | `true` makes `/health` report `"storage": "ephemeral"` so the app warns that uploads are temporary (free hosting without a disk). |
 
 ## Endpoints
 

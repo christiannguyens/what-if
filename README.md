@@ -6,7 +6,7 @@ It shows tradeoffs. It does not tell you what to do, and nothing in it is a pred
 
 ## Quick start
 
-Requirements: Node 20.19+ or 22.12+ (developed on Node 24). Python 3.11 or later is needed only for the optional analytics service (developed on 3.14).
+Requirements: Node 24 (pinned in `package.json` `engines`; Node 22+ also works locally). Python 3.11 or later is needed only for the optional analytics service (developed on 3.14).
 
 ```bash
 npm install
@@ -19,40 +19,37 @@ That's all you need. With no configuration, the app:
 - builds scenarios with the offline template generator,
 - opens with two clearly labeled sample decisions.
 
-Everything below is optional.
+Everything below is optional. To put the app online (Vercel, Render, Gemini, Add to Home Screen), see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
 ## Optional features
 
-### Claude scenario generation
+### AI scenario generation (Gemini or Claude)
 
-Scenarios can be written by Claude (`claude-opus-5-5`) through a server-side proxy. The browser never sees a key.
+Scenarios can be written by **Google Gemini** (preferred; free tier available) or **Claude** (`claude-opus-5-5`) through a server-side endpoint, `/api/generate-scenarios`. The browser never sees a key. `server/ai/provider.ts` picks the provider from server-side variables: Gemini when `GEMINI_API_KEY` is set, otherwise Claude. Set `AI_PROVIDER` to force one or the other.
 
-**Locally**, the Vite dev server serves `/api/generate-scenarios`. Give it credentials in either of these ways:
+**Gemini locally:** put `GEMINI_API_KEY=...` (and optionally `GEMINI_MODEL`) in `.env`, then restart `npm run dev`. The sidebar shows "Gemini connected". Use a key from a Google Cloud project without billing to stay on the free tier, and read the data-use notes in DEPLOYMENT.md.
+
+**Claude locally:** give the dev server credentials in either of these ways:
 
 ```bash
 ant auth login                    # browser sign-in to a Claude Console account (no key to manage)
 # or put ANTHROPIC_API_KEY=... in .env (never prefix it with VITE_)
 ```
 
-Then restart `npm run dev`. The sidebar shows "Claude connected" when credentials are found. Each generation is a paid API call on that account.
+Then restart `npm run dev`. The sidebar shows "Claude connected". Each generation is a paid API call on that account.
 
 > **If you use Claude Code:** if it warns that its own `/login` is expiring or has expired, run `/login` there first. Otherwise Claude Code may switch to the `ant auth login` credentials above and bill your conversation to that Console organization.
 
-**In production**, deploy the Supabase Edge Function in `supabase/functions/generate-scenarios`:
+**In production on Vercel**, `api/generate-scenarios.js` serves the same endpoint (see DEPLOYMENT.md). It is bundled from `server/vercel/generate-scenarios.ts` by `npm run build:api`; rerun that and commit after changing `server/` or the shared contract. CI checks the bundle is current.
 
-```bash
-supabase functions deploy generate-scenarios
-supabase secrets set ANTHROPIC_API_KEY=...
-```
-
-The browser calls it automatically when `VITE_SUPABASE_URL` is set. Set `VITE_AI_ENDPOINT` to use a different URL.
+**Alternatively, Supabase:** deploy the Claude-only Edge Function in `supabase/functions/generate-scenarios` (`supabase functions deploy generate-scenarios`, `supabase secrets set ANTHROPIC_API_KEY=...`). The browser calls it when `VITE_SUPABASE_URL` is set, unless `VITE_AI_ENDPOINT` overrides the URL.
 
 How the AI is used:
 
-- One shared contract (`supabase/functions/_shared/contract.ts`) defines the request and response schemas and the prompts. The browser, the dev proxy and the Edge Function all validate against it.
+- One shared contract (`supabase/functions/_shared/contract.ts`) defines the request and response schemas and the prompts. The browser, the dev proxy, the Vercel function and the Edge Function all validate against it. Gemini receives the response schema as JSON Schema (`responseJsonSchema`).
 - The system prompt forbids citations and statistics. It asks for ranges, `null` instead of guesses, and hypothetical language.
 - Output is validated twice, then normalized. Out-of-range ratings are clamped, missing criteria are marked missing, and your own assumptions are kept verbatim. Every repair is shown as a warning.
-- Requests opt into the API's server-side refusal fallback (`fallbacks: "default"`). If generation still fails for any reason (refusal, rate limit, timeout or network), the app uses the template generator and says so.
+- Claude requests opt into the API's server-side refusal fallback (`fallbacks: "default"`). If generation still fails for any reason (refusal or safety block, rate limit or exhausted free quota, timeout or network), the app uses the template generator and says so.
 - Every regenerate dialog also offers **Use template (offline)**, so you can rebuild without an API call.
 - Set `VITE_AI_DISABLED=true` to turn AI off entirely.
 
@@ -83,23 +80,31 @@ All are optional. Copy `.env.example` to `.env`.
 
 | Variable | Where it's used | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | Dev server only | Claude credentials for the local proxy. Leave it empty to use `ant auth login`. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Server only (dev proxy, Vercel function) | Gemini credentials and optional model |
+| `AI_PROVIDER` | Server only | `gemini` or `anthropic`; unset picks Gemini when its key is set |
+| `ANTHROPIC_API_KEY` | Server only | Claude credentials. Locally, leave it empty to use `ant auth login`. |
+| `AI_ALLOWED_ORIGINS`, `AI_RATE_LIMIT_PER_HOUR` | Vercel function | Extra origins allowed to POST; per-IP hourly limit (default 20) |
 | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | Browser | Turn on sign-in, cloud storage and the Edge Function endpoint |
 | `VITE_AI_ENDPOINT` | Browser | Override the scenario-generation URL |
 | `VITE_AI_DISABLED` | Browser | `true` forces the template generator |
-| `VITE_ANALYTICS_URL` | Browser | Analytics service URL (default `http://localhost:8000`) |
+| `VITE_ANALYTICS_URL` | Browser | Analytics service URL (`http://localhost:8000` in development; none in production builds unless set) |
 | `ANALYTICS_DATA_DIR`, `ANALYTICS_CORS_ORIGINS` | Analytics service | Storage location and extra CORS origins |
+| `ANALYTICS_CORS_ORIGIN_REGEX`, `ANALYTICS_CORS_INCLUDE_LOCALHOST`, `ANALYTICS_ENFORCE_ORIGIN`, `ANALYTICS_EPHEMERAL_STORAGE` | Analytics service | Production CORS and write protection; see DEPLOYMENT.md |
 
 ## Scripts
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Dev server with the Claude proxy |
+| `npm run dev` | Dev server with the AI proxy (Gemini or Claude) |
 | `npm run build` | Type-check and build for production in `dist/` |
+| `npm run build:api` | Bundle `server/vercel/*.ts` into `api/*.js` (the Vercel function) |
+| `npm run check:api` | Fail if `api/*.js` is out of date |
+| `npm run check:secrets` | Scan `dist/` and `api/` for anything that looks like a secret |
 | `npm run preview` | Serve the production build on port 4173 |
 | `npm run check` | Type-check, lint and run unit tests |
 | `npm test` | Unit tests (Vitest): scoring, template generator, normalizer, Monte Carlo, sensitivity, regeneration |
 | `npm run e2e` | Browser tests (Playwright). Start `npm run dev` and the analytics service first. |
+| `npm run e2e:prod` | Production-build checks against `vite preview` on port 4173 (see `e2e/production.mjs` for how to build) |
 | `cd analytics && .venv/bin/python -m pytest -q` | Analytics service tests |
 
 The browser tests:
@@ -113,18 +118,19 @@ The browser tests:
   - import a CSV, train a model, predict, link the prediction to a scenario, and evaluate the model.
   It uses only the template engine and cleans up the dataset it uploads.
 - `e2e/failures.mjs` checks three failures: the analytics service offline, the AI endpoint returning errors, and corrupt local storage.
+- `e2e/production.mjs` runs against a production build with no backend: PWA manifest and icons, creating and reloading a simulation on an iPhone-sized touch viewport (16 px fields, no overflow), and the analytics "waking up" and temporary-storage states.
 
 To use an already-installed Chromium instead of Playwright's download, set `CHROMIUM_PATH=/path/to/chrome`.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs on pushes to `main` and `build/**`, and on pull requests. It has three jobs:
+`.github/workflows/ci.yml` runs on pushes to `main`, `build/**` and `deploy/**`, and on pull requests. It has three jobs:
 
-- **frontend:** type-check, lint, unit tests and production build.
+- **frontend:** type-check, lint, unit tests, function-bundle freshness, production build and secret scan.
 - **analytics:** the pytest suite.
-- **e2e:** starts the analytics service and the dev server, then runs the smoke, workflow and failure-mode suites in headless Chromium. Screenshots and server logs are uploaded as the `e2e-artifacts` artifact.
+- **e2e:** starts the analytics service and the dev server, then runs the smoke, workflow and failure-mode suites in headless Chromium. It then builds two production bundles, serves them with `vite preview`, and runs the smoke suite and `e2e/production.mjs` against them. Screenshots and server logs are uploaded as the `e2e-artifacts` artifact.
 
-CI is given no Anthropic credentials, and the tests never call Claude.
+CI is given no AI credentials, and the tests never call a model.
 
 ## How it works
 
@@ -193,18 +199,22 @@ src/
 supabase/
   functions/        Edge Function and the shared AI contract
   migrations/       SQL for the simulations table and RLS
-server/             Vite dev-server proxy for Claude
+server/             AI providers (Gemini, Claude), the dev-server proxy, and the Vercel function source
+api/                Generated Vercel function bundle (npm run build:api)
+public/             Favicon, PWA manifest and Home Screen icons
+scripts/            Function bundler, secret scan, icon renderer
 analytics/          FastAPI service, sample data and pytest suite
 e2e/                Playwright smoke, workflow and failure tests
 ```
 
 ## Known limitations
 
-- **Untested against live services.** Live Claude generation, the deployed Edge Function, and Supabase sign-in and sync were implemented but never exercised against real services during development. See BUILD_PLAN.md.
+- **Untested against live services.** Live Claude and Gemini generation, the Vercel and Render deployments, the Edge Function, and Supabase sign-in and sync were implemented but never exercised against real services during development. See BUILD_PLAN.md and DEPLOYMENT.md.
 - **Scores are only as good as their inputs.** They reflect the ratings and priorities shown, nothing more. Monte Carlo percentages describe the uncertainty you specified, not real-world odds.
 - **Sensitivity is a screening tool.** Rank correlation captures monotonic effects of independently drawn inputs. It is not a causal estimate.
 - **Simple modeling.** The analytics service uses a small hyperparameter grid without cross-validation. Forecasting is univariate. Conformal intervals have a fixed width. Classification probabilities are not calibrated.
 - **Local, single-instance storage.** The analytics service stores data on local disk. Never load model files from an untrusted source, because they are joblib pickles.
-- **No sync between browsers.** Browser storage is per browser and per device. Use Supabase to sync.
+- **No sync between browsers.** Browser storage is per browser and per device (on iPhone, the Home Screen app and Safari are separate). Use Supabase to sync.
+- **Known issues.** See [PRODUCT_AUDIT.md](PRODUCT_AUDIT.md) for the audit findings and their priorities.
 
 See [BUILD_PLAN.md](BUILD_PLAN.md) for the task list, statuses, QA log and decisions.
