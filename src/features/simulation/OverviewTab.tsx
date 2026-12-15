@@ -6,8 +6,11 @@ import { ChartCard, ScenarioChip, scenarioColor } from "../../components/charts/
 import { CriteriaRadar, ScoreRanking, ScoreRankingTable } from "../../components/charts/ScoreCharts";
 import { explainScore } from "../../engine/scoring";
 import { formatMoneyRange, formatMonthRange } from "../../lib/format";
+import { RatingsGrid } from "./RatingsGrid";
 
-export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
+export function OverviewTab({ sim, report, goTo, mutate }: WorkspaceProps) {
+  const verdict = report.verdict;
+  const ranked = verdict.kind === "ranked";
   const leader = sim.scenarios.find((s) => s.id === report.leaderId);
   const runner = sim.scenarios.find((s) => s.id === report.runnerUpId);
   const leaderScore = report.scores.find((s) => s.scenarioId === report.leaderId);
@@ -15,18 +18,39 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
   const tradeoff = report.tradeoffs.find((t) => t.bId === report.runnerUpId);
   const caveats = sim.generation?.caveats ?? [];
   const missing = [...(sim.generation?.missingInformation ?? []), ...sim.scenarios.flatMap((s) => s.missingInformation.map((m) => `${s.name}: ${m}`))];
+  const avgCoverage = report.scores.reduce((s, x) => s + x.coverage, 0) / Math.max(1, report.scores.length);
+  const prob = verdict.kind === "ranked" ? verdict.probLeaderAhead : null;
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      {report.missingRatings > 0 && (
-        <Callout
-          tone="warn"
-          title={`${report.missingRatings} rating${report.missingRatings === 1 ? " is" : "s are"} missing`}
-          action={<Button size="sm" onClick={() => goTo("scoring")} iconRight={<ArrowRight className="size-3.5" />}>Add ratings</Button>}
+      {(verdict.kind === "needs_ratings" || (ranked && report.missingRatings > 0)) && (
+        <Panel
+          title={verdict.kind === "needs_ratings" ? "Step 1 · Rate your options" : `Finish rating · ${report.missingRatings} missing`}
+          description={
+            verdict.kind === "needs_ratings"
+              ? `Rate each scenario from 0 to 10 on what matters to you (10 = best for you). A leader is shown once every scenario is rated on at least ${Math.round(verdict.minCoverage * 100)}% of the total importance. Nothing has been rated for you.`
+              : "Missing ratings are scored at the neutral midpoint (5/10) with maximum uncertainty. Fill them in to make the comparison meaningful."
+          }
+          actions={<Button size="sm" variant="ghost" onClick={() => goTo("scoring")} iconRight={<ArrowRight className="size-3.5" />}>Full scoring view</Button>}
         >
-          Missing ratings are scored at the neutral midpoint with maximum uncertainty. Add your own ratings to make the comparison meaningful.
-        </Callout>
+          {verdict.kind === "needs_ratings" && (
+            <div className="mb-4">
+              <div className="flex items-baseline justify-between text-xs text-muted">
+                <span>
+                  <span className="num text-fg">{verdict.ratedCells}</span> of <span className="num text-fg">{verdict.totalCells}</span> ratings entered
+                </span>
+                <span className="num">{Math.round(avgCoverage * 100)}% of importance covered</span>
+              </div>
+              <div className="mt-1.5 h-1.5 rounded-full bg-line" role="progressbar" aria-label="Ratings entered" aria-valuemin={0} aria-valuemax={verdict.totalCells} aria-valuenow={verdict.ratedCells}>
+                <div className="h-1.5 rounded-full bg-accent transition-all duration-300" style={{ width: `${verdict.totalCells ? (verdict.ratedCells / verdict.totalCells) * 100 : 0}%` }} />
+              </div>
+            </div>
+          )}
+          <RatingsGrid sim={sim} report={report} mutate={mutate} />
+        </Panel>
       )}
+
+      {verdict.kind === "empty" && <Callout tone="warn">{verdict.reason}</Callout>}
 
       <section className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Summary">
         <div className="bg-surface p-4">
@@ -39,47 +63,65 @@ export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
               </p>
             </>
           ) : (
-            <p className="mt-2 text-muted">—</p>
+            <>
+              <p className="mt-2 text-[13px] font-medium text-muted">Not yet</p>
+              <p className="mt-1 text-xs text-muted">{verdict.kind === "needs_ratings" ? "Shown once your options are rated." : "Nothing to compare yet."}</p>
+            </>
           )}
         </div>
         <div className="bg-surface p-4">
-          <p className="eyebrow">Margin over next</p>
-          <p className="mt-2 text-lg font-semibold tracking-tight">{report.margin.toFixed(1)} <span className="text-xs font-normal text-muted">points</span></p>
-          {report.tooCloseToCall ? (
-            <Badge tone="warn" className="mt-1">Uncertainty bands overlap</Badge>
+          <p className="eyebrow">Lead over next</p>
+          {ranked && runner ? (
+            <>
+              <p className="mt-2 text-lg font-semibold tracking-tight">
+                {report.margin.toFixed(1)} <span className="text-xs font-normal text-muted">points</span>
+              </p>
+              {report.tooCloseToCall ? (
+                <Badge tone="warn" className="mt-1">Too close to call</Badge>
+              ) : null}
+              {prob != null && (
+                <p className="mt-1 text-xs text-muted">
+                  Ahead of {runner.name} in about <span className="num text-fg">{Math.round(prob * 100)}%</span> of plausible outcomes (approximate, given rating confidence)
+                </p>
+              )}
+            </>
           ) : (
-            <p className="mt-1 text-xs text-muted">Bands do not overlap at stated confidence</p>
+            <p className="mt-2 text-xs text-muted">—</p>
           )}
         </div>
         <div className="bg-surface p-4">
           <p className="eyebrow">Most sensitive priority</p>
-          {flip ? (
+          {!ranked ? (
+            <p className="mt-2 text-xs text-muted">—</p>
+          ) : flip ? (
             <>
               <p className="mt-2 text-[13px] font-medium">{flip.criterionName}</p>
               <p className="mt-1 text-xs text-muted">
-                {flip.direction === "increase" ? "Raising" : "Lowering"} it from {Math.round(flip.currentWeight)} to about {Math.round(flip.thresholdWeight)} puts {flip.challengerName} ahead.
+                {flip.direction === "increase" ? "Raising" : "Lowering"} it from {Math.round(flip.currentWeight)} to {flip.flipWeight} puts {flip.challengerName} ahead.
               </p>
             </>
           ) : (
-            <p className="mt-2 text-xs text-muted">No single weight change within 0–100 flips the leader. The ranking is robust to individual priority changes.</p>
+            <p className="mt-2 text-xs text-muted">No single weight change within 0–100 changes the leader. Changing several at once still could.</p>
           )}
         </div>
         <div className="bg-surface p-4">
           <p className="eyebrow">Rated coverage</p>
-          <p className="mt-2 text-lg font-semibold tracking-tight">
-            {Math.round((report.scores.reduce((s, x) => s + x.coverage, 0) / Math.max(1, report.scores.length)) * 100)}%
-          </p>
-          <p className="mt-1 text-xs text-muted">Share of importance backed by an actual rating</p>
+          <p className="mt-2 text-lg font-semibold tracking-tight">{Math.round(avgCoverage * 100)}%</p>
+          <p className="mt-1 text-xs text-muted">Share of importance backed by a rating or estimate</p>
         </div>
       </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <ChartCard
           title="Weighted score"
-          description="Bar = score under current priorities. Shaded band = plausible range given each rating's confidence."
+          description={
+            ranked
+              ? "Bar = score under current priorities. Shaded band = likely range (10th–90th percentile) given each rating's confidence."
+              : "Unrated criteria count as 5/10, so this order is not meaningful until your options are rated."
+          }
           chart={<ScoreRanking report={report} scenarios={sim.scenarios} />}
           table={<ScoreRankingTable report={report} scenarios={sim.scenarios} />}
-          footer={leaderScore ? <>How it's calculated: {explainScore(leaderScore)}</> : null}
+          footer={leaderScore && ranked ? <>How it's calculated: {explainScore(leaderScore)}</> : null}
           actions={<Button size="sm" variant="ghost" onClick={() => goTo("scoring")}>Adjust weights</Button>}
         />
         <ChartCard

@@ -24,7 +24,7 @@ export function ScoreRanking({ report, scenarios }: { report: ScoreReport; scena
                     <div className="grid grid-cols-1 gap-0.5">
                       <span className="font-medium">{sc?.name}</span>
                       <span className="text-muted">Score <span className="num text-fg">{s.total.toFixed(1)}</span> / 100</span>
-                      <span className="text-muted">Plausible range <span className="num text-fg">{s.low.toFixed(0)}–{s.high.toFixed(0)}</span></span>
+                      <span className="text-muted">Likely range (P10–P90) <span className="num text-fg">{s.low.toFixed(0)}–{s.high.toFixed(0)}</span></span>
                       <span className="text-muted">Rated coverage <span className="num text-fg">{Math.round(s.coverage * 100)}%</span></span>
                     </div>
                   }
@@ -58,7 +58,7 @@ export function ScoreRanking({ report, scenarios }: { report: ScoreReport; scena
 export function ScoreRankingTable({ report, scenarios }: { report: ScoreReport; scenarios: Scenario[] }) {
   return (
     <DataTable
-      head={["Scenario", "Rank", "Score", "Low", "High", "Coverage"]}
+      head={["Scenario", "Rank", "Score", "P10 (approx.)", "P90 (approx.)", "Coverage"]}
       rows={report.ranking.map((id) => {
         const s = report.scores.find((x) => x.scenarioId === id)!;
         const sc = scenarios.find((x) => x.id === id);

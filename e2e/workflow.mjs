@@ -97,6 +97,18 @@ await step("add an assumption and regenerate keeps it", async () => {
   expect(kept, "user assumption was not preserved after regeneration");
 });
 
+await step("guided rating step names a leader once options are rated", async () => {
+  await page.goto(simUrl, { waitUntil: "networkidle" });
+  await page.getByText("Step 1 · Rate your options").waitFor();
+  expect(await page.getByText("Not yet").first().isVisible(), "a leader was shown before any rating");
+  const inputs = page.getByRole("spinbutton", { name: / rating for / });
+  const n = await inputs.count();
+  expect(n > 0, "no rating inputs in the guided step");
+  for (let i = 0; i < n; i++) await inputs.nth(i).fill(String((i * 3) % 11));
+  await page.getByText(/Step 1 · Rate your options|Finish rating/).waitFor({ state: "detached" });
+  await page.getByText("Highest weighted score").locator("xpath=..").getByText("Not yet").waitFor({ state: "detached" });
+});
+
 await step("changing a priority weight updates the score", async () => {
   await page.goto(simUrl + "?tab=scoring", { waitUntil: "networkidle" });
   const ranking = page.getByText("Live ranking").locator("xpath=ancestor::section[1]");

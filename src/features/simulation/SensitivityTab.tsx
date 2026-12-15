@@ -5,7 +5,7 @@ import type { WorkspaceProps } from "./types";
 import { runMonteCarlo } from "../../engine/montecarlo/monteCarlo";
 import { analyzeSensitivity, type SensitivityTarget } from "../../engine/montecarlo/sensitivity";
 import { analysisSettings } from "../../engine/montecarlo/variables";
-import { computeScoreReport } from "../../engine/scoring";
+import { scoreSimulation } from "../../engine/scoring";
 import { Button } from "../../components/ui/Button";
 import { Panel } from "../../components/ui/Display";
 import { Select } from "../../components/ui/Form";
@@ -70,8 +70,8 @@ export function SensitivityTab({ sim, goTo }: WorkspaceProps) {
           title="Variable importance"
           description="Share of outcome variation associated with each input, from rank correlation across all trials. ▲ = outcome rises with the input."
           chart={report.importance.length ? <ImportanceBars entries={report.importance} /> : <p className="text-[13px] text-subtle">No variable has a measurable effect.</p>}
-          table={<DataTable head={["Variable", "Spearman ρ", "Share"]} rows={report.importance.map((e) => [e.variable.label, e.rho.toFixed(3), `${(e.share * 100).toFixed(1)}%`])} />}
-          footer="Rank correlation captures monotonic effects of independently drawn inputs. It is a screening measure, not a causal estimate."
+          table={<DataTable head={["Variable", "Spearman ρ", "ρ² (share of variation, approx.)"]} rows={report.importance.map((e) => [e.variable.label, e.rho.toFixed(2), `${Math.round(e.share * 100)}%`])} />}
+          footer={`Each ρ² is the share of variation linked to that input alone; together the listed inputs cover about ${Math.round(report.explained * 100)}%. Correlations smaller than ${report.noiseFloor.toFixed(3)} (sampling noise at this trial count) are hidden. Rank correlation captures monotonic effects of independently drawn inputs. It is a screening measure, not a causal estimate.`}
         />
         <ChartCard
           title="Tornado: one-at-a-time swings"
@@ -95,12 +95,12 @@ function WeightSweep({ sim }: { sim: WorkspaceProps["sim"] }) {
     return Array.from({ length: 21 }, (_, i) => {
       const w = i * 5;
       const criteria = sim.input.criteria.map((c) => (c.id === criterion.id ? { ...c, weight: w } : c));
-      const r = computeScoreReport(sim.scenarios, criteria);
+      const r = scoreSimulation(sim, criteria);
       const row: Record<string, number> = { w };
       for (const s of r.scores) row[s.scenarioId] = s.total;
       return row;
     });
-  }, [sim.scenarios, sim.input.criteria, criterion]);
+  }, [sim, criterion]);
 
   if (!criterion) return null;
   return (
@@ -122,7 +122,7 @@ function WeightSweep({ sim }: { sim: WorkspaceProps["sim"] }) {
               <LineChart data={data} margin={{ top: 22, right: 12, bottom: 8, left: -12 }}>
                 <CartesianGrid vertical={false} stroke="#1e2a36" />
                 <XAxis dataKey="w" type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} {...AXIS} tickLine={false} label={{ value: `${criterion.name} importance`, position: "insideBottom", offset: 0, fill: "#6b7885", fontSize: 11 }} height={40} />
-                <YAxis domain={["auto", "auto"]} {...AXIS} tickLine={false} axisLine={false} width={44} />
+                <YAxis domain={[(lo: number) => Math.max(0, Math.floor(lo - 2)), (hi: number) => Math.min(100, Math.ceil(hi + 2))]} allowDecimals={false} {...AXIS} tickLine={false} axisLine={false} width={44} />
                 <ReferenceLine x={criterion.weight} stroke="#e6edf3" strokeOpacity={0.5} label={{ value: "current", position: "top", fill: "#93a1af", fontSize: 10 }} />
                 {sim.scenarios.map((s) => (
                   <Line key={s.id} dataKey={s.id} name={s.name} stroke={scenarioColor(s.slot)} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "#10161d" }} isAnimationActive animationDuration={400} />

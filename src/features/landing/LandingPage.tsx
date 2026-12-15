@@ -183,7 +183,7 @@ function InteractivePreview() {
   const [weights, setWeights] = useState<Record<string, number>>(() => Object.fromEntries(adjustable.map((c) => [c.id, c.weight])));
 
   const criteria = useMemo(() => base.input.criteria.map((c) => (weights[c.id] != null ? { ...c, weight: weights[c.id] } : c)), [base, weights]);
-  const report = useMemo(() => computeScoreReport(base.scenarios, criteria), [base, criteria]);
+  const report = useMemo(() => computeScoreReport(base.scenarios, criteria, { constraints: base.input.constraints }), [base, criteria]);
   const mc = useMemo(() => runMonteCarlo({ ...base, input: { ...base.input, criteria } }, { trials: 1500, seed: 7 }), [base, criteria]);
   const leader = base.scenarios.find((s) => s.id === report.leaderId);
 
@@ -233,7 +233,7 @@ function InteractivePreview() {
               <>
                 Under these priorities <span className="text-fg">{leader.name}</span> scores highest and ranks first in{" "}
                 <span className="num text-fg">{Math.round((mc.scenarios.find((x) => x.scenarioId === leader.id)?.winProbability ?? 0) * 100)}%</span> of 1,500 simulated trials.
-                {report.tooCloseToCall && <span className="text-warn"> The ranges overlap, so this is too close to call.</span>}
+                {report.tooCloseToCall && <span className="text-warn"> Its lead is small next to the rating uncertainty, so this is too close to call.</span>}
               </>
             )}
           </div>

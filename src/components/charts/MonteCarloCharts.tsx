@@ -180,7 +180,7 @@ export function DifferenceHistogram({ comparison, altSlot, height = 180 }: { com
   );
 }
 
-/** One-at-a-time swings around the median outcome. */
+/** One-at-a-time swings around the outcome with every input at its median. */
 export function TornadoChart({ entries, base, max = 10 }: { entries: TornadoEntry[]; base: number; max?: number }) {
   const shown = entries.slice(0, max);
   const extent = Math.max(1e-6, ...shown.flatMap((e) => [Math.abs(e.atLow - base), Math.abs(e.atHigh - base)]));
@@ -220,7 +220,7 @@ export function TornadoChart({ entries, base, max = 10 }: { entries: TornadoEntr
         <span />
         <div className="num flex justify-between">
           <span>{(base - extent).toFixed(1)}</span>
-          <span>median {base.toFixed(1)}</span>
+          <span title="Outcome with every input at its median (not the median outcome)">all inputs at median: {base.toFixed(1)}</span>
           <span>{(base + extent).toFixed(1)}</span>
         </div>
         <span />
@@ -237,7 +237,7 @@ export function ImportanceBars({ entries, max = 10 }: { entries: ImportanceEntry
       {shown.map((e) => (
         <li key={e.variable.key} className="grid grid-cols-[minmax(0,104px)_minmax(0,1fr)_80px] sm:grid-cols-[minmax(0,170px)_minmax(0,1fr)_88px] items-center gap-3 text-[13px]">
           <span className="truncate text-muted" title={e.variable.label}>{e.variable.shortLabel}</span>
-          <HoverTip content={<span>{e.variable.label}<span className="num block text-muted">ρ = {e.rho.toFixed(3)} · {Math.round(e.share * 100)}% of explained variation</span></span>}>
+          <HoverTip content={<span>{e.variable.label}<span className="num block text-muted">ρ = {e.rho.toFixed(2)} · ρ² ≈ {Math.round(e.share * 100)}% of the variation</span></span>}>
             <span className="block h-2.5 rounded-full bg-line/70">
               <span className={cn("block h-2.5 rounded-r-[4px] transition-all duration-500", e.rho >= 0 ? "bg-accent" : "bg-[#7d8b99]")} style={{ width: `${(e.share / top) * 100}%` }} />
             </span>

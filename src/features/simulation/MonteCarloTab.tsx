@@ -28,7 +28,7 @@ export function useAnalysis(sim: Simulation, mutate: WorkspaceProps["mutate"]) {
   return { settings, setSettings, setOverride };
 }
 
-export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
+export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
   const { settings, setSettings, setOverride } = useAnalysis(sim, mutate);
   // Defer heavy recomputation so typing in inputs stays responsive.
   const deferred = useDeferredValue(sim);
@@ -83,6 +83,16 @@ export function MonteCarloTab({ sim, mutate }: WorkspaceProps) {
           </div>
         </div>
       </Panel>
+
+      {report.verdict.kind === "needs_ratings" && (
+        <Callout
+          tone="warn"
+          title="Most ratings are still missing"
+          action={<Button size="sm" onClick={() => goTo("overview")}>Rate options</Button>}
+        >
+          Unrated criteria are drawn uniformly from 0–10, so these win probabilities mostly reflect missing information rather than real differences between the options.
+        </Callout>
+      )}
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {result.scenarios.map((s) => (

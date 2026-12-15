@@ -5,7 +5,7 @@ import type { Simulation } from "../../types/domain";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { useToast } from "../../components/ui/Toast";
 import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
-import { computeScoreReport } from "../../engine/scoring";
+import { scoreSimulation } from "../../engine/scoring";
 import { generateAllScenarios, regenerateScenario } from "../../services/ai/scenarioService";
 import { Button } from "../../components/ui/Button";
 import { Badge, Callout, EmptyState, Skeleton } from "../../components/ui/Display";
@@ -47,7 +47,7 @@ export default function SimulationPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
 
-  const report = useMemo(() => (sim ? computeScoreReport(sim.scenarios, sim.input.criteria) : null), [sim]);
+  const report = useMemo(() => (sim ? scoreSimulation(sim) : null), [sim]);
   const aiAvailable = ai.state === "ready" && ai.available;
   const aiLabel = aiLabelOf(ai);
 

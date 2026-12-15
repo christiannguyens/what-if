@@ -1,34 +1,18 @@
 import { RotateCcw, Scale } from "lucide-react";
-import type { Criterion, Level } from "../../types/domain";
+import type { Criterion } from "../../types/domain";
 import type { WorkspaceProps } from "./types";
 import { Button } from "../../components/ui/Button";
 import { Panel, Callout } from "../../components/ui/Display";
-import { Slider, Select } from "../../components/ui/Form";
+import { Slider } from "../../components/ui/Form";
+import { RatingsGrid } from "./RatingsGrid";
 import { ChartCard, ScenarioChip, scenarioColor } from "../../components/charts/common";
 import { ContributionMatrix, ScoreRanking, ScoreRankingTable } from "../../components/charts/ScoreCharts";
 import { explainScore } from "../../engine/scoring";
-import { cn } from "../../lib/cn";
 
 export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
   const criteria = sim.input.criteria;
   const setCriteria = (next: Criterion[]) => mutate((s) => ({ ...s, input: { ...s.input, criteria: next } }));
   const setWeight = (id: string, weight: number) => setCriteria(criteria.map((c) => (c.id === id ? { ...c, weight } : c)));
-
-  const setRating = (scenarioId: string, criterionId: string, patch: { value?: number | null; confidence?: Level }) =>
-    mutate((s) => ({
-      ...s,
-      scenarios: s.scenarios.map((sc) => {
-        if (sc.id !== scenarioId) return sc;
-        const existing = sc.ratings.find((r) => r.criterionId === criterionId);
-        const base = existing ?? { criterionId, value: null, rationale: "", confidence: "medium" as Level, source: "user" as const };
-        const next = { ...base, ...patch, source: "user" as const, rationale: base.source === "user" ? base.rationale : `Set by you (was: ${base.value ?? "missing"}). ${base.rationale}`.trim() };
-        return {
-          ...sc,
-          userEdited: true,
-          ratings: existing ? sc.ratings.map((r) => (r.criterionId === criterionId ? next : r)) : [...sc.ratings, next],
-        };
-      }),
-    }));
 
   return (
     <div className="grid grid-cols-1 gap-6">
@@ -70,7 +54,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
         <div className="grid min-w-0 gap-6">
           <ChartCard
             title="Live ranking"
-            description="Weighted score = Σ (criterion share × rating × 10). Band = range given rating confidence."
+            description="Weighted score = Σ (criterion share × rating × 10). Band = likely range (10th–90th percentile) given rating confidence."
             chart={<ScoreRanking report={report} scenarios={sim.scenarios} />}
             table={<ScoreRankingTable report={report} scenarios={sim.scenarios} />}
           />
@@ -89,7 +73,9 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Panel title="What would change the ranking" description="Single-weight changes that would let another scenario overtake the leader.">
-              {report.sensitivity.length === 0 ? (
+              {report.verdict.kind !== "ranked" ? (
+                <p className="text-[13px] text-muted">Rate the scenarios first. Until most of each scenario is rated, there is no leader to overturn.</p>
+              ) : report.sensitivity.length === 0 ? (
                 <p className="text-[13px] text-muted">No single importance change within 0–100 flips the leader. The ranking is robust to individual priority changes, though changing several at once still could.</p>
               ) : (
                 <ul className="grid grid-cols-1 gap-2.5">
@@ -97,8 +83,8 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
                     <li key={`${f.criterionId}-${f.challengerId}`} className="text-[13px] leading-relaxed text-muted">
                       <Scale className="mr-1.5 inline size-3.5 text-subtle" aria-hidden />
                       {f.direction === "increase" ? "Raise" : "Lower"} <span className="text-fg">{f.criterionName}</span> from{" "}
-                      <span className="num text-fg">{Math.round(f.currentWeight)}</span> to {f.direction === "increase" ? "above" : "below"}{" "}
-                      <span className="num text-fg">{f.direction === "increase" ? Math.ceil(f.thresholdWeight) : Math.floor(f.thresholdWeight)}</span> and{" "}
+                      <span className="num text-fg">{Math.round(f.currentWeight)}</span> to{" "}
+                      <span className="num text-fg">{f.flipWeight}</span> and{" "}
                       <span className="text-fg">{f.challengerName}</span> takes the lead.
                     </li>
                   ))}
@@ -148,63 +134,7 @@ export function ScoringTab({ sim, report, mutate }: WorkspaceProps) {
       </div>
 
       <Panel title="Ratings" description="Rate each scenario 0–10 on each criterion (10 = most favorable to you). Changing a rating marks it as yours.">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[640px] text-[13px]">
-            <thead>
-              <tr className="border-b border-line">
-                <th className="px-2 py-2 text-left text-[11px] font-medium uppercase tracking-wider text-subtle">Criterion</th>
-                {sim.scenarios.map((s) => (
-                  <th key={s.id} className="px-2 py-2 text-left font-medium">
-                    <ScenarioChip slot={s.slot} name={s.name} className="max-w-[14rem] text-muted" />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {criteria.map((c) => (
-                <tr key={c.id} className="border-b border-line/60 last:border-0">
-                  <td className="px-2 py-2 align-top">
-                    <span className="font-medium">{c.name}</span>
-                  </td>
-                  {sim.scenarios.map((s) => {
-                    const r = s.ratings.find((x) => x.criterionId === c.id);
-                    const missing = r?.value == null;
-                    return (
-                      <td key={s.id} className="px-2 py-2 align-top">
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="number"
-                            min={0}
-                            max={10}
-                            step={0.5}
-                            aria-label={`${s.name} rating for ${c.name}`}
-                            value={r?.value ?? ""}
-                            placeholder="—"
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const v = raw === "" ? null : Math.min(10, Math.max(0, Number(raw)));
-                              if (v === null || Number.isFinite(v)) setRating(s.id, c.id, { value: v });
-                            }}
-                            className={cn(
-                              "num h-7 w-16 rounded-md border bg-surface-2 px-2 text-[13px] focus:border-accent focus:outline-none",
-                              missing ? "border-warn/50" : "border-line-strong",
-                            )}
-                          />
-                          <Select aria-label={`${s.name} confidence for ${c.name}`} value={r?.confidence ?? "medium"} onChange={(e) => setRating(s.id, c.id, { confidence: e.target.value as Level })} className="h-7 w-[108px] text-xs" disabled={missing}>
-                            <option value="low">Low conf.</option>
-                            <option value="medium">Med conf.</option>
-                            <option value="high">High conf.</option>
-                          </Select>
-                        </div>
-                        {r?.rationale && <p className="mt-1 line-clamp-2 max-w-[16rem] text-[11px] text-subtle" title={r.rationale}>{r.rationale}</p>}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <RatingsGrid sim={sim} report={report} mutate={mutate} />
       </Panel>
     </div>
   );

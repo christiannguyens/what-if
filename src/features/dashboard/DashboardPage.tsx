@@ -7,7 +7,7 @@ import { Badge, Callout, EmptyState, Skeleton } from "../../components/ui/Displa
 import { Button } from "../../components/ui/Button";
 import { Input, Select } from "../../components/ui/Form";
 import { ConfirmDialog, Menu } from "../../components/ui/Overlay";
-import { computeScoreReport } from "../../engine/scoring";
+import { scoreSimulation } from "../../engine/scoring";
 import { scenarioLetter } from "../../engine/defaults";
 import { relativeTime } from "../../lib/format";
 import type { Simulation } from "../../types/domain";
@@ -206,7 +206,7 @@ export function DashboardPage() {
 
 function SimulationRow({ sim, onDuplicate, onDelete }: { sim: Simulation; onDuplicate: () => void; onDelete: () => void }) {
   const navigate = useNavigate();
-  const report = useMemo(() => computeScoreReport(sim.scenarios, sim.input.criteria), [sim.scenarios, sim.input.criteria]);
+  const report = useMemo(() => scoreSimulation(sim), [sim]);
   const leader = sim.scenarios.find((x) => x.id === report.leaderId);
   const engine = sim.generation?.engine;
 
@@ -219,7 +219,10 @@ function SimulationRow({ sim, onDuplicate, onDelete }: { sim: Simulation; onDupl
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-subtle">
           <span>{sim.input.category}</span>
           <span aria-hidden>·</span>
-          <span className="truncate">{leader ? `Leads now: ${leader.name}` : "No scenarios yet"}</span>
+          <span className="truncate">
+            {leader ? `Leads now: ${leader.name}` : report.verdict.kind === "needs_ratings" ? "Not ranked yet" : "No scenarios yet"}
+          </span>
+          {report.verdict.kind === "needs_ratings" && <Badge tone="warn">Needs ratings</Badge>}
           {report.tooCloseToCall && leader && <Badge tone="warn">Too close to call</Badge>}
         </div>
       </div>

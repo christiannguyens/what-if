@@ -45,11 +45,13 @@ describe("weighted scoring", () => {
     expect(s.coverage).toBe(1);
   });
 
-  it("widens the band by confidence", () => {
+  it("widens the likely range as confidence falls", () => {
     const high = scoreScenario(scenario(0, [5, 5], "high"), criteria, 100);
     const low = scoreScenario(scenario(0, [5, 5], "low"), criteria, 100);
-    expect(high.high - high.low).toBeCloseTo(20, 10); // ±1 → 2 × 10
-    expect(low.high - low.low).toBeCloseTo(60, 10); // ±3 → 6 × 10
+    expect(high.high - high.low).toBeGreaterThan(0);
+    expect(low.high - low.low).toBeGreaterThan(2 * (high.high - high.low));
+    // Symmetric ratings give a range centred on the score.
+    expect((high.low + high.high) / 2).toBeCloseTo(high.total, 6);
   });
 
   it("scores missing ratings at the midpoint with maximum uncertainty and reports coverage", () => {
@@ -66,7 +68,49 @@ describe("weighted scoring", () => {
     // s0 = 70, s1 = 52.5 + 15 = 67.5, s2 = 20
     expect(report.ranking).toEqual(["s0", "s1", "s2"]);
     expect(report.margin).toBeCloseTo(2.5, 10);
+    expect(report.verdict.kind).toBe("ranked");
     expect(report.tooCloseToCall).toBe(true);
+  });
+
+  it("does not flag a clear lead as too close", () => {
+    const report = computeScoreReport([scenario(0, [9, 8]), scenario(1, [4, 5])], criteria);
+    expect(report.verdict.kind === "ranked" && report.verdict.probLeaderAhead).toBeGreaterThan(0.99);
+    expect(report.tooCloseToCall).toBe(false);
+  });
+
+  it("names no leader until every scenario is mostly rated", () => {
+    const report = computeScoreReport([scenario(0, [8, null]), scenario(1, [null, null])], criteria);
+    expect(report.verdict.kind).toBe("needs_ratings");
+    expect(report.leaderId).toBeNull();
+    expect(report.sensitivity).toEqual([]);
+    if (report.verdict.kind === "needs_ratings") {
+      expect(report.verdict.ratedCells).toBe(1);
+      expect(report.verdict.totalCells).toBe(4);
+      expect(report.verdict.scenariosBelow).toEqual(["s1"]);
+    }
+  });
+
+  it("agrees with simulation on the probability the leader is ahead", () => {
+    const a = scenario(0, [7, 5], "low");
+    const b = scenario(1, [6, 7], "medium");
+    const report = computeScoreReport([a, b], criteria);
+    const p = report.verdict.kind === "ranked" ? report.verdict.probLeaderAhead! : NaN;
+    // Brute-force simulation with the same triangular distributions.
+    let seed = 42;
+    const rand = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+    const tri = (min: number, mode: number, max: number) => {
+      const u = rand();
+      const f = (mode - min) / (max - min);
+      return u < f ? min + Math.sqrt(u * (max - min) * (mode - min)) : max - Math.sqrt((1 - u) * (max - min) * (max - mode));
+    };
+    let wins = 0;
+    const n = 40000;
+    for (let i = 0; i < n; i++) {
+      const sa = 0.75 * tri(4, 7, 10) + 0.25 * tri(2, 5, 8);
+      const sb = 0.75 * tri(4, 6, 8) + 0.25 * tri(5, 7, 9);
+      if (sa > sb) wins++;
+    }
+    expect(Math.abs(p - wins / n)).toBeLessThan(0.03);
   });
 
   it("handles all-zero weights without NaN", () => {
@@ -80,16 +124,46 @@ describe("weighted scoring", () => {
     const a = scenario(0, [8, 4]);
     const b = scenario(1, [7, 6]);
     const report = computeScoreReport([a, b], criteria);
-    const leader = report.scores.find((s) => s.scenarioId === report.leaderId)!;
-    const runner = report.scores.find((s) => s.scenarioId === report.runnerUpId)!;
-    const flips = findFlipPoints(leader, runner, criteria);
-    expect(flips.length).toBeGreaterThan(0);
-    for (const f of flips) {
-      const nudged = f.direction === "increase" ? f.thresholdWeight + 1 : f.thresholdWeight - 1;
-      const changed = criteria.map((c) => (c.id === f.criterionId ? { ...c, weight: nudged } : c));
+    expect(report.sensitivity.length).toBeGreaterThan(0);
+    for (const f of report.sensitivity) {
+      const changed = criteria.map((c) => (c.id === f.criterionId ? { ...c, weight: f.flipWeight } : c));
       const after = computeScoreReport([a, b], changed);
-      expect(after.leaderId).toBe(runner.scenarioId);
+      expect(after.ranking[0]).toBe(f.challengerId);
+      // One step back toward the current weight keeps the current leader.
+      const back = f.direction === "increase" ? f.flipWeight - 1 : f.flipWeight + 1;
+      const before = computeScoreReport([a, b], criteria.map((c) => (c.id === f.criterionId ? { ...c, weight: back } : c)));
+      expect(before.ranking[0]).toBe(report.leaderId);
     }
+  });
+
+  it("names the scenario that would actually lead, not just the runner-up", () => {
+    const three: Criterion[] = [
+      { id: "c1", name: "Money", description: "", weight: 50 },
+      { id: "c2", name: "Joy", description: "", weight: 50 },
+    ];
+    const mk = (slot: number, r: [number, number]) => ({ ...scenario(slot, r), ratings: three.map((c, i) => ({ criterionId: c.id, value: r[i], rationale: "", confidence: "high" as const, source: "user" as const })) });
+    // Leader balanced; runner-up slightly behind with mid Joy; third has the best Joy.
+    const s = [mk(0, [8, 6]), mk(1, [7, 6.5]), mk(2, [2, 10])];
+    const report = computeScoreReport(s, three);
+    expect(report.leaderId).toBe("s0");
+    const joyUp = report.sensitivity.find((f) => f.criterionId === "c2" && f.direction === "increase")!;
+    const after = computeScoreReport(s, three.map((c) => (c.id === "c2" ? { ...c, weight: joyUp.flipWeight } : c)));
+    expect(after.ranking[0]).toBe(joyUp.challengerId);
+    const flips = findFlipPoints(report.scores, three, "s0");
+    expect(flips.map((f) => f.challengerId)).toEqual(report.sensitivity.map((f) => f.challengerId));
+  });
+
+  it("derives cost ratings from the estimate and budget", () => {
+    const withCost: Criterion[] = [...criteria, { id: "cost", name: "Cost", description: "", weight: 50, kind: "cost" }];
+    const cheap = { ...scenario(0, [5, 5]), cost: { low: 0, high: 2000, currency: "USD", basis: "", source: "user" as const } };
+    const dear = { ...scenario(1, [5, 5]), cost: { low: 8000, high: 12000, currency: "USD", basis: "", source: "user" as const } };
+    const report = computeScoreReport([cheap, dear], withCost, { constraints: { budget: 10000 } });
+    const c0 = report.scores[0].contributions.find((c) => c.criterionId === "cost")!;
+    const c1 = report.scores[1].contributions.find((c) => c.criterionId === "cost")!;
+    expect(c0.rating).toBeCloseTo(9.5, 10); // 1000 of a 10,000 budget
+    expect(c1.rating).toBeCloseTo(5, 10);
+    expect(c0.derivedFrom).toBe("cost");
+    expect(report.leaderId).toBe("s0");
   });
 
   it("produces pairwise advantages in both directions", () => {
@@ -179,5 +253,25 @@ describe("AI normalizer", () => {
     const kept = s.assumptions.find((a) => a.text === "I keep my savings");
     expect(kept?.source).toBe("user");
     expect(s.assumptions.find((a) => a.text === "Market holds")?.source).toBe("ai");
+  });
+});
+
+describe("verdicts on bundled samples", () => {
+  it("ranks every sample and the landing preview, with probabilities that match Monte Carlo", async () => {
+    const { buildSampleSimulations, buildPreviewSimulation } = await import("../data/samples");
+    const { scoreSimulation } = await import("./scoring");
+    const { runMonteCarlo } = await import("./montecarlo/monteCarlo");
+    for (const sim of [...buildSampleSimulations(), buildPreviewSimulation()]) {
+      const report = scoreSimulation(sim);
+      expect(report.verdict.kind, sim.title).toBe("ranked");
+      if (report.verdict.kind !== "ranked" || report.verdict.probLeaderAhead == null) continue;
+      // Pairwise P(leader > runner-up) from simulation, with priorities held fixed.
+      const mc = runMonteCarlo(sim, { trials: 6000, seed: 3, weightUncertaintyPct: 0 });
+      const lead = mc.scoreSamples[mc.layout.scenarioIds.indexOf(report.verdict.leaderId)];
+      const run = mc.scoreSamples[mc.layout.scenarioIds.indexOf(report.verdict.runnerUpId!)];
+      let ahead = 0;
+      for (let i = 0; i < lead.length; i++) if (lead[i] > run[i]) ahead++;
+      expect(Math.abs(report.verdict.probLeaderAhead - ahead / lead.length), sim.title).toBeLessThan(0.04);
+    }
   });
 });

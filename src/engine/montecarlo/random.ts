@@ -45,24 +45,82 @@ export class Rng {
   }
 }
 
-function clampOptional(x: number, min: number | null, max: number | null): number {
-  if (min != null && x < min) return min;
-  if (max != null && x > max) return max;
-  return x;
+/**
+ * Standard normal CDF via the complementary error function (Numerical
+ * Recipes erfc approximation, |relative error| < 1.2e-7).
+ */
+export function normalCdf(z: number): number {
+  if (z === Infinity) return 1;
+  if (z === -Infinity) return 0;
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.5 * x);
+  const erfc =
+    t *
+    Math.exp(
+      -x * x -
+        1.26551223 +
+        t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))),
+    );
+  return z >= 0 ? 1 - erfc / 2 : erfc / 2;
 }
 
-/** Draw one value from a distribution. Normal draws are clamped to optional bounds. */
+/** Standard normal density. */
+export function normalPdf(z: number): number {
+  return Number.isFinite(z) ? Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI) : 0;
+}
+
+/** CDF positions of a bounded normal's limits: [Φ(α), Φ(β)]. */
+function truncation(dist: Extract<Distribution, { kind: "normal" }>): { lo: number; hi: number; alpha: number; beta: number } {
+  const alpha = dist.min == null || dist.sd <= 0 ? -Infinity : (dist.min - dist.mean) / dist.sd;
+  const beta = dist.max == null || dist.sd <= 0 ? Infinity : (dist.max - dist.mean) / dist.sd;
+  return { lo: normalCdf(alpha), hi: normalCdf(beta), alpha, beta };
+}
+
+/** A normal whose bounds leave (almost) no probability mass: fall back to the nearest bound. */
+function degenerateNormal(dist: Extract<Distribution, { kind: "normal" }>): number | null {
+  if (dist.sd <= 0) {
+    let x = dist.mean;
+    if (dist.min != null && x < dist.min) x = dist.min;
+    if (dist.max != null && x > dist.max) x = dist.max;
+    return x;
+  }
+  const { lo, hi } = truncation(dist);
+  if (hi - lo > 1e-12) return null;
+  if (dist.max != null && dist.mean > dist.max) return dist.max;
+  if (dist.min != null) return dist.min;
+  return dist.mean;
+}
+
+/**
+ * Draw one value from a distribution. A bounded normal is *truncated* (drawn
+ * from the normal conditioned on lying within the bounds, by inverse CDF),
+ * not clipped, so no probability piles up on the bounds.
+ */
 export function sample(dist: Distribution, rng: Rng): number {
   switch (dist.kind) {
     case "fixed":
       return dist.value;
     case "uniform":
       return dist.min + (dist.max - dist.min) * rng.next();
-    case "normal":
-      return clampOptional(dist.mean + dist.sd * rng.normal(), dist.min, dist.max);
+    case "normal": {
+      if (dist.min == null && dist.max == null) return dist.mean + dist.sd * rng.normal();
+      return truncatedNormalQuantile(dist, rng.next());
+    }
     case "triangular":
       return triangularInverse(dist.min, dist.mode, dist.max, rng.next());
   }
+}
+
+function truncatedNormalQuantile(dist: Extract<Distribution, { kind: "normal" }>, p: number): number {
+  const fixed = degenerateNormal(dist);
+  if (fixed != null) return fixed;
+  const { lo, hi } = truncation(dist);
+  // Keep u strictly inside (lo, hi) so the inverse never returns ±∞.
+  const u = lo + (hi - lo) * Math.min(1 - 1e-12, Math.max(1e-12, p));
+  let x = dist.mean + dist.sd * normalInverse(u);
+  if (dist.min != null && x < dist.min) x = dist.min;
+  if (dist.max != null && x > dist.max) x = dist.max;
+  return x;
 }
 
 function triangularInverse(a: number, c: number, b: number, u: number): number {
@@ -81,11 +139,12 @@ export function quantile(dist: Distribution, p: number): number {
     case "triangular":
       return triangularInverse(dist.min, dist.mode, dist.max, p);
     case "normal":
-      return clampOptional(dist.mean + dist.sd * normalInverse(p), dist.min, dist.max);
+      if (dist.min == null && dist.max == null) return dist.mean + dist.sd * normalInverse(p);
+      return truncatedNormalQuantile(dist, p);
   }
 }
 
-/** Analytic mean (normal ignores clamping). */
+/** Analytic mean (bounded normals use the truncated-normal formula). */
 export function mean(dist: Distribution): number {
   switch (dist.kind) {
     case "fixed":
@@ -94,12 +153,17 @@ export function mean(dist: Distribution): number {
       return (dist.min + dist.max) / 2;
     case "triangular":
       return (dist.min + dist.mode + dist.max) / 3;
-    case "normal":
-      return dist.mean;
+    case "normal": {
+      const fixed = degenerateNormal(dist);
+      if (fixed != null) return fixed;
+      if (dist.min == null && dist.max == null) return dist.mean;
+      const { lo, hi, alpha, beta } = truncation(dist);
+      return dist.mean + (dist.sd * (normalPdf(alpha) - normalPdf(beta))) / (hi - lo);
+    }
   }
 }
 
-/** Analytic variance (normal ignores clamping). */
+/** Analytic variance (bounded normals use the truncated-normal formula). */
 export function variance(dist: Distribution): number {
   switch (dist.kind) {
     case "fixed":
@@ -110,8 +174,16 @@ export function variance(dist: Distribution): number {
       const { min: a, mode: c, max: b } = dist;
       return (a * a + b * b + c * c - a * b - a * c - b * c) / 18;
     }
-    case "normal":
-      return dist.sd * dist.sd;
+    case "normal": {
+      if (degenerateNormal(dist) != null) return 0;
+      if (dist.min == null && dist.max == null) return dist.sd * dist.sd;
+      const { lo, hi, alpha, beta } = truncation(dist);
+      const z = hi - lo;
+      const a = Number.isFinite(alpha) ? alpha * normalPdf(alpha) : 0;
+      const b = Number.isFinite(beta) ? beta * normalPdf(beta) : 0;
+      const d = (normalPdf(alpha) - normalPdf(beta)) / z;
+      return dist.sd * dist.sd * Math.max(0, 1 + (a - b) / z - d * d);
+    }
   }
 }
 
@@ -181,6 +253,6 @@ export function describeDistribution(dist: Distribution, digits = 1): string {
     case "triangular":
       return `Triangular ${n(dist.min)} / ${n(dist.mode)} / ${n(dist.max)}`;
     case "normal":
-      return `Normal μ ${n(dist.mean)}, σ ${n(dist.sd)}${dist.min != null || dist.max != null ? ` (bounded ${dist.min != null ? n(dist.min) : "−∞"}–${dist.max != null ? n(dist.max) : "∞"})` : ""}`;
+      return `Normal μ ${n(dist.mean)}, σ ${n(dist.sd)}${dist.min != null || dist.max != null ? ` (truncated to ${dist.min != null ? n(dist.min) : "−∞"}–${dist.max != null ? n(dist.max) : "∞"})` : ""}`;
   }
 }

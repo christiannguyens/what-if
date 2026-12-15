@@ -2,16 +2,23 @@
  * Uncertain variables derived from a simulation.
  *
  * Defaults come straight from data the user (or AI) already provided:
- *  - a criterion rating r with confidence spread s → Triangular(r−s, r, r+s) clipped to 0–10
+ *  - a criterion rating r with confidence spread s → Triangular(r−s, r, r+s),
+ *    with the window cut at 0 and 10. The most likely value stays at r, so
+ *    near the ends of the scale the uncertainty is one-sided and the average
+ *    draw sits slightly inside the scale (e.g. a 10 at ±2 averages 9.33).
  *  - a missing rating → Uniform(0, 10)
- *  - a cost/duration range [low, high] → Triangular(low, mid, high)
+ *  - a cost/duration range [low, high] → Triangular(low, mid, high). A range
+ *    with only one end is not simulated: a single bound is not an estimate.
  *  - weights are fixed unless weight uncertainty is turned on (±p%)
+ *  - criteria derived from cost or duration (engine/derived.ts) have no rating
+ *    variable of their own: each trial converts the sampled cost/duration.
+ * Every variable is treated as independent of the others.
  * Users can override any variable; overrides are stored on the simulation.
  */
-import type { AnalysisSettings, Distribution, Provenance, Simulation } from "../../types/domain";
-import { CONFIDENCE_SPREAD } from "../scoring";
+import type { AnalysisSettings, CriterionRating, Distribution, Level, Provenance, Simulation } from "../../types/domain";
 import { sanitizeDistribution } from "./random";
 import { scenarioLetter } from "../defaults";
+import { criterionKind, estimateOf } from "../derived";
 
 export type VariableKind = "rating" | "weight" | "cost" | "time";
 
@@ -63,9 +70,22 @@ export const costKey = (scenarioId: string) => `cost:${scenarioId}`;
 export const timeKey = (scenarioId: string) => `time:${scenarioId}`;
 
 function rangeDistribution(low: number | null, high: number | null): Distribution | null {
-  if (low == null && high == null) return null;
-  if (low == null || high == null || low === high) return { kind: "fixed", value: (low ?? high)! };
-  return { kind: "triangular", min: low, mode: (low + high) / 2, max: high };
+  if (low == null || high == null || !Number.isFinite(low) || !Number.isFinite(high)) return null;
+  const a = Math.max(0, Math.min(low, high));
+  const b = Math.max(0, Math.max(low, high));
+  if (a === b) return { kind: "fixed", value: a };
+  return { kind: "triangular", min: a, mode: (a + b) / 2, max: b };
+}
+
+/** Half-width of a rating's triangular window by confidence (shared with the scoring engine). */
+export const CONFIDENCE_SPREAD: Record<Level, number> = { high: 1, medium: 2, low: 3 };
+
+/** Default distribution of a 0–10 rating (shared with the scoring engine). */
+export function ratingDistribution(r: CriterionRating | undefined): Distribution {
+  if (!r || r.value == null || !Number.isFinite(r.value)) return { kind: "uniform", min: 0, max: 10 };
+  const v = Math.min(10, Math.max(0, r.value));
+  const spread = CONFIDENCE_SPREAD[r.confidence] ?? 2;
+  return { kind: "triangular", min: Math.max(0, v - spread), mode: v, max: Math.min(10, v + spread) };
 }
 
 export function buildVariables(sim: Simulation, settings: AnalysisSettings = analysisSettings(sim)): UncertainVariable[] {
@@ -107,22 +127,18 @@ export function buildVariables(sim: Simulation, settings: AnalysisSettings = ana
   for (const s of sim.scenarios) {
     const letter = scenarioLetter(s.slot);
     for (const c of criteria) {
-      const r = s.ratings.find((x) => x.criterionId === c.id);
-      let dist: Distribution;
-      if (!r || r.value == null) dist = { kind: "uniform", min: 0, max: 10 };
-      else {
-        const spread = CONFIDENCE_SPREAD[r.confidence] ?? 2;
-        dist = { kind: "triangular", min: Math.max(0, r.value - spread), mode: r.value, max: Math.min(10, r.value + spread) };
-      }
+      const kind = criterionKind(c);
+      if (kind !== "rated" && estimateOf(s, kind)) continue; // derived from the cost/duration variable
+      const r = kind === "rated" ? s.ratings.find((x) => x.criterionId === c.id) : undefined;
       push({
         key: ratingKey(s.id, c.id),
         kind: "rating",
         scenarioId: s.id,
         criterionId: c.id,
-        label: `${s.name} — ${c.name} rating`,
+        label: kind === "rated" ? `${s.name} — ${c.name} rating` : `${s.name} — ${c.name} (no ${kind === "cost" ? "cost" : "duration"} estimate)`,
         shortLabel: `${letter} · ${c.name}`,
         unit: "/10",
-        defaultDistribution: dist,
+        defaultDistribution: ratingDistribution(r),
         bounds: { min: 0, max: 10 },
         baseSource: r?.value == null ? "calculated" : r.source,
       });

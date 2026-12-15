@@ -39,6 +39,14 @@ export interface DecisionOption {
   description: string;
 }
 
+/**
+ * How a criterion's ratings are obtained:
+ *  - "rated": rated 0–10 per scenario by the user or the AI (default);
+ *  - "cost" / "time": derived from each scenario's cost or duration estimate
+ *    (see engine/derived.ts), so those estimates count in the score.
+ */
+export type CriterionKind = "rated" | "cost" | "time";
+
 export interface Criterion {
   id: string;
   name: string;
@@ -46,6 +54,8 @@ export interface Criterion {
   description: string;
   /** Importance from 0 (ignore) to 100 (critical). Normalized when scoring. */
   weight: number;
+  /** Absent means "rated". */
+  kind?: CriterionKind;
 }
 
 export interface Constraints {

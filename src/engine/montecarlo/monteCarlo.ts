@@ -5,12 +5,15 @@
  * are reproducible for a given seed) and recomputes:
  *   score_s = Σ_c w_c · r_{s,c} / Σ_c w_c × 10      (0–100, same formula as the scoring engine)
  *   cost_s, duration_s                               (when estimated)
+ * For criteria derived from cost or duration, r_{s,c} is computed from that
+ * trial's cost_s or duration_s (engine/derived.ts).
  * Weights are shared across scenarios within a trial: priorities are the
  * person's, not the scenario's.
  */
 import type { AnalysisSettings, Simulation } from "../../types/domain";
 import { Rng, sample } from "./random";
 import { analysisSettings, buildVariables, type UncertainVariable } from "./variables";
+import { criterionKind, derivedRating, derivedScale, type DerivedScale } from "../derived";
 
 export const MIN_TRIALS = 100;
 export const MAX_TRIALS = 50_000;
@@ -55,8 +58,10 @@ export interface Layout {
   scenarioIds: string[];
   /** weightIndex[c] → variable index of criterion c's weight. */
   weightIndex: number[];
-  /** ratingIndex[s][c] → variable index. */
+  /** ratingIndex[s][c] → variable index, or -1 when the rating is derived from cost/duration. */
   ratingIndex: number[][];
+  /** derived[c] → scale for criteria derived from cost or duration, else null. */
+  derived: Array<DerivedScale | null>;
   costIndex: Array<number | null>;
   timeIndex: Array<number | null>;
 }
@@ -85,7 +90,11 @@ export function buildLayout(sim: Simulation, settings: AnalysisSettings): Layout
     variables,
     scenarioIds: sim.scenarios.map((s) => s.id),
     weightIndex: criteria.map((c) => indexOf.get(`weight:${c.id}`)!),
-    ratingIndex: sim.scenarios.map((s) => criteria.map((c) => indexOf.get(`rating:${s.id}:${c.id}`)!)),
+    ratingIndex: sim.scenarios.map((s) => criteria.map((c) => indexOf.get(`rating:${s.id}:${c.id}`) ?? -1)),
+    derived: criteria.map((c) => {
+      const kind = criterionKind(c);
+      return kind === "rated" ? null : derivedScale(kind, sim.scenarios, sim.input.constraints);
+    }),
     costIndex: sim.scenarios.map((s) => indexOf.get(`cost:${s.id}`) ?? null),
     timeIndex: sim.scenarios.map((s) => indexOf.get(`time:${s.id}`) ?? null),
   };
@@ -108,7 +117,17 @@ export function scoresAt(layout: Layout, values: ArrayLike<number>, out: number[
     }
     let acc = 0;
     const row = layout.ratingIndex[s];
-    for (let c = 0; c < row.length; c++) acc += Math.max(0, values[layout.weightIndex[c]]) * values[row[c]];
+    for (let c = 0; c < row.length; c++) {
+      let rating: number;
+      if (row[c] >= 0) rating = values[row[c]];
+      else {
+        const scale = layout.derived[c];
+        const vi = scale?.kind === "cost" ? layout.costIndex[s] : layout.timeIndex[s];
+        // No scale means every estimate is zero, which rates 10 (as in scoring.ts).
+        rating = vi == null ? 5 : scale ? derivedRating(values[vi], scale) : 10;
+      }
+      acc += Math.max(0, values[layout.weightIndex[c]]) * rating;
+    }
     out[s] = (acc / totalW) * 10;
   }
   return out;

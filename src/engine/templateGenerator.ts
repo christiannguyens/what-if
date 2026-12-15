@@ -2,11 +2,13 @@
  * Deterministic, offline scenario generator.
  *
  * It never invents facts. Text is assembled from the user's own inputs, and
- * numeric estimates are produced only where they follow directly from stated
- * constraints. Ratings are provided only for generic archetypes (e.g. "stay
- * the course" is usually more reversible than "commit fully") and are left
- * empty for user-defined options, which only the user (or an AI estimate) can
- * judge. All output is labeled `template`.
+ * no numbers are estimated: costs and durations are left blank (except the
+ * stated "no new spending" of staying the course), and no scenario is rated.
+ * Rating every scenario — including the generic archetypes such as "stay the
+ * course" — is left to the user, so the comparison is symmetric and the app
+ * never ranks its own suggestions above the user's options. Generic hints
+ * about what an archetype usually implies are given as rationale text only.
+ * All output is labeled `template`.
  */
 import type {
   Assumption,
@@ -22,6 +24,7 @@ import type {
 import { uid, nowIso } from "../lib/id";
 import { formatMoney } from "../lib/format";
 import type { Archetype, ScenarioTarget } from "./targets";
+import { isDerived } from "./derived";
 
 type Dimension = "financial" | "time" | "risk" | "fulfillment" | "growth" | "reversibility";
 
@@ -33,13 +36,6 @@ const DIMENSION_PATTERNS: Array<[Dimension, RegExp]> = [
   ["growth", /growth|learn|career|skill|develop|opportun/i],
   ["reversibility", /revers|flexib|undo|optional|exit/i],
 ];
-
-const ARCHETYPE_PROFILE: Record<Exclude<Archetype, "option">, Record<Dimension, number>> = {
-  status_quo: { financial: 6, time: 8, risk: 8, fulfillment: 4, growth: 3, reversibility: 9 },
-  phased: { financial: 5, time: 5, risk: 6, fulfillment: 6, growth: 6, reversibility: 7 },
-  hybrid: { financial: 5, time: 4, risk: 6, fulfillment: 6, growth: 6, reversibility: 6 },
-  commit: { financial: 5, time: 3, risk: 3, fulfillment: 7, growth: 8, reversibility: 3 },
-};
 
 const ARCHETYPE_RATIONALE: Record<Exclude<Archetype, "option">, Partial<Record<Dimension, string>>> = {
   status_quo: {
@@ -76,31 +72,21 @@ function goalsList(input: DecisionInput): string[] {
 }
 
 function buildRatings(target: ScenarioTarget, criteria: Criterion[]): CriterionRating[] {
-  return criteria.map((c) => {
-    const dim = dimensionOf(c);
-    if (target.archetype === "option" || !dim) {
+  return criteria
+    .filter((c) => !isDerived(c))
+    .map((c) => {
+      const dim = dimensionOf(c);
+      const hint = target.archetype !== "option" && dim ? ARCHETYPE_RATIONALE[target.archetype][dim] : undefined;
       return {
         criterionId: c.id,
         value: null,
-        rationale:
-          target.archetype === "option"
-            ? "Not estimated by the template generator. Add your own rating, or generate with AI."
-            : "This custom criterion has no template heuristic. Add your own rating.",
-        confidence: "low",
+        rationale: hint
+          ? `Not rated yet. A general pattern to weigh: ${hint}`
+          : "Not rated yet. Add your own rating, or generate with AI.",
+        confidence: "medium",
         source: "template",
       };
-    }
-    const profile = ARCHETYPE_PROFILE[target.archetype];
-    return {
-      criterionId: c.id,
-      value: profile[dim],
-      rationale:
-        ARCHETYPE_RATIONALE[target.archetype][dim] ??
-        "Generic heuristic for this kind of path; adjust it to your circumstances.",
-      confidence: "low",
-      source: "template",
-    };
-  });
+    });
 }
 
 function buildMilestones(target: ScenarioTarget, horizon: number): Milestone[] {
@@ -206,9 +192,9 @@ export function generateTemplateScenario(target: ScenarioTarget, input: Decision
   if (drawbacks.length === 0) drawbacks.push(item("Drawbacks depend on constraints you have not yet listed."));
 
   const missing: string[] = [];
-  if (target.archetype === "option") missing.push("Ratings for each criterion (only you or an AI estimate can judge these).");
-  if (budget == null) missing.push("A budget, to bound cost estimates.");
-  missing.push("A cost estimate for this specific path.");
+  missing.push("Ratings for each criterion (only you, or an AI estimate, can judge these).");
+  if (target.archetype !== "status_quo") missing.push("A cost estimate (low and high) for this specific path.");
+  missing.push("A duration estimate (low and high), if this path has a defined length.");
 
   return {
     id: uid(),
@@ -221,21 +207,21 @@ export function generateTemplateScenario(target: ScenarioTarget, input: Decision
     drawbacks,
     cost: {
       low: target.archetype === "status_quo" ? 0 : null,
-      high: target.archetype === "status_quo" ? 0 : budget,
+      high: target.archetype === "status_quo" ? 0 : null,
       currency,
       basis:
         target.archetype === "status_quo"
           ? "Assumes no new spending beyond your current situation."
           : budget != null
-            ? "Upper bound taken from your stated budget. The lower bound is not estimated."
-            : "Not estimated. Add a budget or enter your own figures.",
+            ? `Not estimated. Your stated budget is ${formatMoney(budget, currency)}; enter this path's own low and high figures.`
+            : "Not estimated. Enter your own low and high figures.",
       source: "template",
     },
     time: {
-      low: target.archetype === "status_quo" ? 0 : null,
-      high: horizon,
+      low: null,
+      high: null,
       hoursPerWeek: target.archetype === "status_quo" ? 0 : hoursPerWeek,
-      basis: `Spans your stated ${horizon}-month horizon. The actual duration is not estimated.`,
+      basis: `Not estimated. Your time horizon is ${horizon} months; enter this path's own duration if it has one.`,
       source: "template",
     },
     assumptions: buildAssumptions(target, input),
@@ -244,8 +230,8 @@ export function generateTemplateScenario(target: ScenarioTarget, input: Decision
     milestones: buildMilestones(target, horizon),
     assessment:
       target.archetype === "option"
-        ? "Rate this scenario against your criteria to see how it compares. The template generator does not judge user-defined options."
-        : "This is a generic pattern. It tends to suit people who value the criteria it rates highly. Adjust its ratings to reflect your situation.",
+        ? "Rate this scenario against your criteria to see how it compares. The template generator does not judge your options."
+        : "This is a generic pattern, included as a point of comparison. Rate it against your criteria the same way as your own options.",
     missingInformation: missing,
     origin: "template",
     userEdited: false,
