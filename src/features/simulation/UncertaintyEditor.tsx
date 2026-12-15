@@ -1,0 +1,156 @@
+import { useMemo, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import type { Distribution, DistributionKind, DistributionOverride } from "../../types/domain";
+import type { UncertainVariable, VariableKind } from "../../engine/montecarlo/variables";
+import { describeDistribution, mean, quantile } from "../../engine/montecarlo/random";
+import { Badge, ProvenanceBadge } from "../../components/ui/Display";
+import { IconButton } from "../../components/ui/Button";
+import { NumberInput, Segmented, Select } from "../../components/ui/Form";
+import { cn } from "../../lib/cn";
+
+const KIND_LABEL: Record<DistributionKind, string> = { triangular: "Triangular", normal: "Normal", uniform: "Uniform", fixed: "Fixed" };
+
+/** Convert a distribution to another kind while preserving its center and rough spread. */
+export function convertDistribution(d: Distribution, kind: DistributionKind, bounds: UncertainVariable["bounds"]): Distribution {
+  const lo = quantile(d, 0.05);
+  const hi = quantile(d, 0.95);
+  const m = mean(d);
+  switch (kind) {
+    case "fixed":
+      return { kind, value: round(m) };
+    case "uniform":
+      return { kind, min: round(lo), max: round(hi) };
+    case "triangular":
+      return { kind, min: round(lo), mode: round(m), max: round(hi) };
+    case "normal":
+      return { kind, mean: round(m), sd: round(Math.max(0.01, (hi - lo) / 3.29)), min: bounds.min, max: bounds.max };
+  }
+}
+
+function round(x: number) {
+  return Math.round(x * 100) / 100;
+}
+
+function DistributionFields({ d, onChange, unit }: { d: Distribution; onChange: (d: Distribution) => void; unit: string }) {
+  const num = (label: string, value: number | null, set: (v: number) => void) => (
+    <label className="grid gap-0.5">
+      <span className="text-[10px] uppercase tracking-wider text-subtle">{label}</span>
+      <NumberInput aria-label={label} value={value} step={0.1} onChange={(v) => v != null && set(v)} className="h-7 w-24 text-xs" />
+    </label>
+  );
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      {d.kind === "fixed" && num("Value", d.value, (v) => onChange({ ...d, value: v }))}
+      {d.kind === "uniform" && (
+        <>
+          {num("Min", d.min, (v) => onChange({ ...d, min: v }))}
+          {num("Max", d.max, (v) => onChange({ ...d, max: v }))}
+        </>
+      )}
+      {d.kind === "triangular" && (
+        <>
+          {num("Pessimistic", d.min, (v) => onChange({ ...d, min: v }))}
+          {num("Most likely", d.mode, (v) => onChange({ ...d, mode: v }))}
+          {num("Optimistic", d.max, (v) => onChange({ ...d, max: v }))}
+        </>
+      )}
+      {d.kind === "normal" && (
+        <>
+          {num("Mean", d.mean, (v) => onChange({ ...d, mean: v }))}
+          {num("Std dev", d.sd, (v) => onChange({ ...d, sd: Math.max(0, v) }))}
+        </>
+      )}
+      <span className="pb-1.5 text-[11px] text-subtle">{unit}</span>
+    </div>
+  );
+}
+
+export function UncertaintyEditor({
+  variables,
+  scenarioNames,
+  onOverride,
+  onReset,
+}: {
+  variables: UncertainVariable[];
+  scenarioNames: Record<string, string>;
+  onOverride: (key: string, override: DistributionOverride | null) => void;
+  onReset: () => void;
+}) {
+  const [group, setGroup] = useState<VariableKind | "all">("rating");
+  const overriddenCount = variables.filter((v) => v.overridden).length;
+  const shown = useMemo(() => variables.filter((v) => group === "all" || v.kind === group), [variables, group]);
+  const groups = useMemo(() => {
+    const map = new Map<string, UncertainVariable[]>();
+    for (const v of shown) {
+      const k = v.scenarioId ? scenarioNames[v.scenarioId] ?? "Scenario" : "Priorities (shared)";
+      map.set(k, [...(map.get(k) ?? []), v]);
+    }
+    return [...map.entries()];
+  }, [shown, scenarioNames]);
+
+  return (
+    <div className="grid gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented<VariableKind | "all">
+          size="sm"
+          label="Variable group"
+          value={group}
+          onChange={setGroup}
+          options={[
+            { value: "rating", label: "Ratings" },
+            { value: "weight", label: "Weights" },
+            { value: "cost", label: "Cost" },
+            { value: "time", label: "Duration" },
+            { value: "all", label: "All" },
+          ]}
+        />
+        {overriddenCount > 0 && (
+          <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-fg">
+            <RotateCcw className="size-3" /> Reset {overriddenCount} override{overriddenCount === 1 ? "" : "s"}
+          </button>
+        )}
+      </div>
+
+      {groups.length === 0 && <p className="text-[13px] text-subtle">No variables in this group. Add cost or duration estimates in the Scenarios tab to simulate them.</p>}
+
+      {groups.map(([name, vars]) => (
+        <div key={name}>
+          <p className="eyebrow mb-1.5">{name}</p>
+          <ul className="divide-y divide-line/60 rounded-md border border-line">
+            {vars.map((v) => (
+              <li key={v.key} className={cn("grid gap-2 px-3 py-2.5 lg:grid-cols-[minmax(0,200px)_120px_1fr_auto] lg:items-center", v.overridden && "bg-accent-soft/40")}>
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] text-fg" title={v.label}>{v.kind === "weight" ? v.label.replace("Importance of ", "") : v.shortLabel.split(" · ")[1] ?? v.shortLabel}</p>
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    {v.overridden ? <Badge tone="accent">Custom</Badge> : <span className="text-[11px] text-subtle">Default</span>}
+                    <ProvenanceBadge source={v.source} compact />
+                  </div>
+                </div>
+                <Select
+                  aria-label={`Distribution for ${v.label}`}
+                  value={v.distribution.kind}
+                  onChange={(e) => onOverride(v.key, { distribution: convertDistribution(v.distribution, e.target.value as DistributionKind, v.bounds), source: "user" })}
+                  className="h-7 text-xs"
+                >
+                  {(Object.keys(KIND_LABEL) as DistributionKind[]).map((k) => (
+                    <option key={k} value={k}>{KIND_LABEL[k]}</option>
+                  ))}
+                </Select>
+                <div>
+                  <DistributionFields d={v.distribution} unit={v.unit} onChange={(d) => onOverride(v.key, { distribution: d, source: "user", note: v.note })} />
+                  {v.note && <p className="mt-1 text-[11px] text-prov-model">{v.note}</p>}
+                </div>
+                <div className="flex items-center gap-2 justify-self-end">
+                  <span className="hidden text-[11px] text-subtle xl:inline">{describeDistribution(v.distribution)}</span>
+                  <IconButton size="sm" label={`Reset ${v.label}`} disabled={!v.overridden} onClick={() => onOverride(v.key, null)}>
+                    <RotateCcw className="size-3.5" />
+                  </IconButton>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

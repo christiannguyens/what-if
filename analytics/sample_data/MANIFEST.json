@@ -1,0 +1,56 @@
+{
+  "notice": "All files listed here are SYNTHETIC (generated), not historical or real-world data.",
+  "generator": "generate_synthetic.py",
+  "files": [
+    {
+      "file": "synthetic_relocation_costs.csv",
+      "name": "Synthetic relocation costs",
+      "provenance": "synthetic",
+      "generator": "generate_synthetic.py",
+      "seed": 42,
+      "rows": 400,
+      "task": "regression",
+      "target": "total_cost_usd",
+      "features": [
+        "distance_km",
+        "household_size",
+        "home_size_sqft",
+        "has_pets",
+        "season"
+      ],
+      "time_column": null,
+      "description": "SYNTHETIC. 400 made-up household moves. total_cost_usd = 800 + 1.1*distance_km + 350*household_size + 0.9*home_size_sqft + 400*has_pets + season effect (winter 0, spring 250, summer 600, fall 150) + Normal(0, 600) noise. ~2% of home_size_sqft blanked."
+    },
+    {
+      "file": "synthetic_course_completion.csv",
+      "name": "Synthetic course completion",
+      "provenance": "synthetic",
+      "generator": "generate_synthetic.py",
+      "seed": 43,
+      "rows": 500,
+      "task": "classification",
+      "target": "completed",
+      "features": [
+        "hours_per_week",
+        "prior_experience_years",
+        "employer_support",
+        "program_months"
+      ],
+      "time_column": null,
+      "description": "SYNTHETIC. 500 made-up learners. completed ~ Bernoulli(sigmoid(-2 + 0.25*hours_per_week + 0.12*prior_experience_years + 0.9*employer_support - 0.12*program_months))."
+    },
+    {
+      "file": "synthetic_monthly_savings.csv",
+      "name": "Synthetic monthly savings",
+      "provenance": "synthetic",
+      "generator": "generate_synthetic.py",
+      "seed": 44,
+      "rows": 60,
+      "task": "forecast",
+      "target": "savings_balance",
+      "features": [],
+      "time_column": "month",
+      "description": "SYNTHETIC. 60 made-up monthly balances from 2021-01. savings_balance = 2000 + 150*t + 400*sin(2*pi*t/12) + Normal(0, 120). Suggested seasonal_period: 12."
+    }
+  ]
+}

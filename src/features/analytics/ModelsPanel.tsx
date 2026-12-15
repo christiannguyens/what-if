@@ -1,0 +1,474 @@
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowRightLeft, CheckCircle2, Trash2, XCircle } from "lucide-react";
+import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { analytics, AnalyticsError, METRIC_LABELS, type DatasetSummary, type EvaluateResponse, type MetricDict, type ModelRecord, type PredictResponse } from "../../services/analytics/analyticsClient";
+import { Button, IconButton } from "../../components/ui/Button";
+import { Badge, Callout, EmptyState, Panel } from "../../components/ui/Display";
+import { Input, Select } from "../../components/ui/Form";
+import { ConfirmDialog, Dialog } from "../../components/ui/Overlay";
+import { useToast } from "../../components/ui/Toast";
+import { AXIS, ChartTooltip } from "../../components/charts/common";
+import { ProvenanceTag } from "./DatasetsPanel";
+import { useSimulations } from "../../state/SimulationsProvider";
+import { analysisSettings, costKey, timeKey } from "../../engine/montecarlo/variables";
+import { relativeTime } from "../../lib/format";
+import { cn } from "../../lib/cn";
+
+const NORMAL_Z80 = 1.2815515655446004;
+
+function metricRows(m: MetricDict, b: MetricDict | undefined) {
+  return Object.keys(METRIC_LABELS)
+    .filter((k) => k in m && m[k] != null)
+    .map((k) => ({ key: k, ...METRIC_LABELS[k], value: m[k] as number, baseline: b?.[k] ?? null }));
+}
+
+function fmtMetric(v: number | null, percent?: boolean) {
+  if (v == null) return "—";
+  if (percent) return `${v.toFixed(1)}%`;
+  const a = Math.abs(v);
+  return a >= 1000 ? v.toLocaleString(undefined, { maximumFractionDigits: 0 }) : a >= 10 ? v.toFixed(1) : v.toFixed(3);
+}
+
+function MetricsTable({ metrics, baseline, title }: { metrics: MetricDict; baseline?: MetricDict; title: string }) {
+  const rows = metricRows(metrics, baseline);
+  return (
+    <div>
+      <p className="eyebrow mb-1.5">{title} <span className="num normal-case tracking-normal">n = {metrics.n ?? "—"}</span></p>
+      <table className="w-full text-[13px]">
+        <thead>
+          <tr className="border-b border-line text-[11px] uppercase tracking-wider text-subtle">
+            <th className="py-1.5 text-left font-medium">Metric</th>
+            <th className="py-1.5 text-right font-medium">Model</th>
+            <th className="py-1.5 text-right font-medium">Baseline</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const better = r.baseline == null || r.key.startsWith("coverage") ? null : r.better === "lower" ? r.value < r.baseline : r.value > r.baseline;
+            return (
+              <tr key={r.key} className="border-b border-line/60 last:border-0">
+                <td className="py-1.5 text-muted">{r.label}</td>
+                <td className={cn("num py-1.5 text-right", better === true ? "text-good" : better === false ? "text-warn" : "text-fg")}>{fmtMetric(r.value, r.percent)}</td>
+                <td className="num py-1.5 text-right text-subtle">{r.key.startsWith("coverage") ? "—" : fmtMetric(r.baseline, r.percent)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ModelsPanel({ models, datasets, focusId, onChanged, onTrain }: { models: ModelRecord[]; datasets: DatasetSummary[]; focusId: string | null; onChanged: () => Promise<void>; onTrain: () => void }) {
+  const [selectedId, setSelectedId] = useState<string | null>(focusId ?? models[0]?.id ?? null);
+  const [pendingDelete, setPendingDelete] = useState<ModelRecord | null>(null);
+  const toast = useToast();
+  useEffect(() => {
+    // Follow a newly trained model when the parent focuses it.
+    if (focusId) setSelectedId(focusId);
+  }, [focusId]);
+  const selected = models.find((m) => m.id === selectedId) ?? models[0];
+
+  if (models.length === 0) {
+    return <EmptyState title="No models yet" description="Train a model on one of the datasets to see its evaluation here." action={<Button variant="primary" onClick={onTrain}>Train a model</Button>} />;
+  }
+
+  return (
+    <div className="grid gap-6">
+      <ComparisonTable models={models} selectedId={selected?.id} onSelect={setSelectedId} onDelete={setPendingDelete} />
+      {selected && <ModelDetail key={selected.id} model={selected} datasets={datasets} />}
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          try {
+            await analytics.deleteModel(pendingDelete.id);
+            await onChanged();
+            toast.push({ title: "Model version deleted", tone: "success" });
+          } catch (e) {
+            toast.push({ title: "Could not delete", description: e instanceof Error ? e.message : undefined, tone: "error" });
+          }
+          setPendingDelete(null);
+        }}
+        title="Delete model version?"
+        description={<>{pendingDelete?.name} v{pendingDelete?.version} will be removed.</>}
+        confirmLabel="Delete"
+      />
+    </div>
+  );
+}
+
+function ComparisonTable({ models, selectedId, onSelect, onDelete }: { models: ModelRecord[]; selectedId?: string; onSelect: (id: string) => void; onDelete: (m: ModelRecord) => void }) {
+  const primary = (m: ModelRecord) => (m.task === "classification" ? "accuracy" : "mae");
+  return (
+    <Panel title="Model comparison" description="Held-out test metrics. Compare models only when they share a task, target and test data." bodyClassName="p-0">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] text-[13px]">
+          <thead>
+            <tr className="border-b border-line text-[11px] uppercase tracking-wider text-subtle">
+              {["Model", "Task · target", "Data", "Test metric", "Baseline", "vs baseline", "Created", ""].map((h, i) => (
+                <th key={i} className={cn("px-4 py-2 font-medium", i >= 3 && i <= 4 ? "text-right" : "text-left")}>{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {models.map((m) => {
+              const k = primary(m);
+              return (
+                <tr key={m.id} className={cn("cursor-pointer border-b border-line/60 last:border-0 hover:bg-surface-2/60", m.id === selectedId && "bg-surface-2")} onClick={() => onSelect(m.id)}>
+                  <td className="px-4 py-2.5">
+                    <button type="button" className="text-left font-medium text-fg" onClick={() => onSelect(m.id)}>
+                      {m.name} <span className="num text-xs text-subtle">v{m.version}</span>
+                    </button>
+                    <span className="block text-xs text-subtle">{m.algorithm.replace("_", " ")}</span>
+                  </td>
+                  <td className="px-4 py-2.5 text-muted"><span className="capitalize">{m.task}</span> · <span className="num">{m.target}</span></td>
+                  <td className="px-4 py-2.5"><ProvenanceTag p={m.data_provenance} /></td>
+                  <td className="num px-4 py-2.5 text-right text-fg">{METRIC_LABELS[k].label} {fmtMetric(m.metrics.test[k] ?? null)}</td>
+                  <td className="num px-4 py-2.5 text-right text-subtle">{fmtMetric(m.baseline_metrics.test[k] ?? null)}</td>
+                  <td className="px-4 py-2.5">{m.beats_baseline ? <Badge tone="good"><CheckCircle2 className="size-3" />Better</Badge> : <Badge tone="warn"><XCircle className="size-3" />Not better</Badge>}</td>
+                  <td className="px-4 py-2.5 text-xs text-subtle">{relativeTime(m.created_at)}</td>
+                  <td className="px-2 py-2.5 text-right">
+                    <IconButton
+                      label={`Delete ${m.name} v${m.version}`}
+                      tone="danger"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(m);
+                      }}
+                    >
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: DatasetSummary[] }) {
+  return (
+    <div className="grid gap-6">
+      <Panel
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            {model.name} <span className="num text-xs font-normal text-subtle">v{model.version}</span> <ProvenanceTag p={model.data_provenance} />
+            {model.beats_baseline ? <Badge tone="good">Beats baseline</Badge> : <Badge tone="warn">Does not beat baseline</Badge>}
+          </span>
+        }
+        description={
+          <span className="num">
+            {model.algorithm} · target {model.target} · trained on “{model.dataset_name}” · split {model.split.train}/{model.split.validation}/{model.split.test} ({model.split.strategy})
+          </span>
+        }
+      >
+        <div className="grid gap-6">
+          {model.limitations.length > 0 && (
+            <Callout tone="warn" title="Limitations">
+              <ul className="list-disc pl-4">
+                {model.limitations.map((l, i) => (
+                  <li key={i}>{l}</li>
+                ))}
+              </ul>
+            </Callout>
+          )}
+          {model.warnings.length > 0 && (
+            <ul className="grid gap-1">
+              {model.warnings.map((w, i) => (
+                <li key={i} className="flex gap-2 text-xs text-muted">
+                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden /> {w}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="grid gap-6 md:grid-cols-2">
+            <MetricsTable title="Validation" metrics={model.metrics.validation} baseline={model.baseline_metrics.validation} />
+            <MetricsTable title="Test (held out, scored once)" metrics={model.metrics.test} baseline={model.baseline_metrics.test} />
+          </div>
+          {model.task !== "forecast" && model.features.length > 0 && (
+            <p className="text-xs text-subtle">Features: <span className="num text-muted">{model.features.join(", ")}</span></p>
+          )}
+        </div>
+      </Panel>
+
+      {model.task === "forecast" && model.forecast && <ForecastPanel model={model} />}
+      {model.task !== "forecast" && <PredictPanel model={model} />}
+      <EvaluatePanel model={model} datasets={datasets} />
+    </div>
+  );
+}
+
+function ForecastPanel({ model }: { model: ModelRecord }) {
+  const data = (model.forecast?.points ?? []).map((p) => ({
+    time: p.time,
+    mean: p.mean,
+    band95: p.lower_95 != null && p.upper_95 != null ? [p.lower_95, p.upper_95] : null,
+    band80: p.lower_80 != null && p.upper_80 != null ? [p.lower_80, p.upper_80] : null,
+  }));
+  return (
+    <Panel title="Forecast" description={`Next ${model.forecast?.horizon} periods with 80% and 95% prediction intervals. Intervals assume the future resembles the past.`}>
+      <div className="h-72 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="#1e2a36" />
+            <XAxis dataKey="time" {...AXIS} tickLine={false} minTickGap={32} />
+            <YAxis {...AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v: number) => v.toLocaleString(undefined, { notation: "compact" })} />
+            <Area dataKey="band95" stroke="none" fill="#2cc2b0" fillOpacity={0.1} isAnimationActive={false} />
+            <Area dataKey="band80" stroke="none" fill="#2cc2b0" fillOpacity={0.2} isAnimationActive={false} />
+            <Line dataKey="mean" stroke="#2cc2b0" strokeWidth={2} dot={false} />
+            <Tooltip
+              content={({ active, payload, label }) => {
+                const p = payload?.[0]?.payload as (typeof data)[number] | undefined;
+                return (
+                  <ChartTooltip
+                    active={active}
+                    label={label}
+                    rows={p ? [
+                      { color: "#2cc2b0", name: "Forecast", value: fmtMetric(p.mean) },
+                      { name: "80% interval", value: p.band80 ? `${fmtMetric(p.band80[0])} – ${fmtMetric(p.band80[1])}` : "—" },
+                      { name: "95% interval", value: p.band95 ? `${fmtMetric(p.band95[0])} – ${fmtMetric(p.band95[1])}` : "—" },
+                    ] : []}
+                  />
+                );
+              }}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </Panel>
+  );
+}
+
+function PredictPanel({ model }: { model: ModelRecord }) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(model.features.map((f) => [f, ""])));
+  const [result, setResult] = useState<PredictResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const row: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(values)) {
+        const t = v.trim();
+        row[k] = t === "" ? null : Number.isFinite(Number(t)) ? Number(t) : t;
+      }
+      setResult(await analytics.predict(model.id, [row]));
+    } catch (e) {
+      if (e instanceof AnalyticsError && Array.isArray(e.details)) {
+        setError(`${e.message} ${(e.details as Array<{ message?: string; msg?: string }>).map((d) => d.message ?? d.msg).filter(Boolean).join("; ")}`);
+      } else setError(e instanceof Error ? e.message : "Prediction failed.");
+      setResult(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const p = result?.predictions[0];
+  return (
+    <Panel title="Predict" description="Enter feature values for one case. Leave a field blank to let the model impute it (you'll see a warning).">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {model.features.map((f) => (
+            <label key={f} className="grid gap-1">
+              <span className="num text-xs text-muted">{f}</span>
+              <Input value={values[f]} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />
+            </label>
+          ))}
+          <div className="sm:col-span-2 xl:col-span-3">
+            <Button variant="primary" loading={busy} onClick={() => void run()}>Predict</Button>
+          </div>
+        </div>
+        <div className="rounded-md border border-line bg-surface-2/50 p-4">
+          {error && <Callout tone="bad">{error}</Callout>}
+          {!error && !p && <p className="text-[13px] text-subtle">The prediction and its uncertainty appear here.</p>}
+          {p && (
+            <div className="grid gap-3">
+              <div>
+                <p className="eyebrow">Predicted {model.target}</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight">{typeof p.value === "number" ? fmtMetric(p.value) : p.value}</p>
+              </div>
+              {p.lower_80 != null && (
+                <dl className="grid grid-cols-2 gap-2 text-xs">
+                  <dt className="text-muted">80% interval</dt>
+                  <dd className="num text-right">{fmtMetric(p.lower_80)} – {fmtMetric(p.upper_80)}</dd>
+                  <dt className="text-muted">95% interval</dt>
+                  <dd className="num text-right">{fmtMetric(p.lower_95)} – {fmtMetric(p.upper_95)}</dd>
+                </dl>
+              )}
+              {p.probabilities && (
+                <ul className="grid gap-1.5">
+                  {Object.entries(p.probabilities).sort((a, b) => b[1] - a[1]).map(([cls, pr]) => (
+                    <li key={cls} className="grid grid-cols-[60px_1fr_44px] items-center gap-2 text-xs">
+                      <span className="num truncate text-muted">{cls}</span>
+                      <span className="h-1.5 rounded-full bg-line"><span className="block h-1.5 rounded-full bg-accent" style={{ width: `${pr * 100}%` }} /></span>
+                      <span className="num text-right">{(pr * 100).toFixed(0)}%</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {result && result.warnings.length > 0 && (
+                <ul className="grid gap-1 border-t border-line pt-2">
+                  {result.warnings.map((w, i) => (
+                    <li key={i} className="flex gap-1.5 text-[11px] text-warn"><AlertTriangle className="mt-0.5 size-3 shrink-0" />{w}</li>
+                  ))}
+                </ul>
+              )}
+              {model.task === "regression" && p.lower_80 != null && typeof p.value === "number" && (
+                <Button size="sm" icon={<ArrowRightLeft className="size-3.5" />} onClick={() => setLinkOpen(true)}>
+                  Use in a scenario
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      {p && typeof p.value === "number" && p.lower_80 != null && p.upper_80 != null && (
+        <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} />
+      )}
+    </Panel>
+  );
+}
+
+/** Push a regression prediction interval into a scenario's cost or duration, labeled with provenance. */
+function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }: { open: boolean; onClose: () => void; model: ModelRecord; value: number; lower80: number; upper80: number }) {
+  const { simulations, update } = useSimulations();
+  const toast = useToast();
+  const [simId, setSimId] = useState(simulations[0]?.id ?? "");
+  const sim = simulations.find((s) => s.id === simId);
+  const [scenarioId, setScenarioId] = useState("");
+  const [field, setField] = useState<"cost" | "time">("cost");
+  const scenario = sim?.scenarios.find((s) => s.id === scenarioId) ?? sim?.scenarios[0];
+  const sd = Math.max(1e-6, (upper80 - lower80) / (2 * NORMAL_Z80));
+  const note = `${model.name} v${model.version} · 80% interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}`;
+
+  const apply = () => {
+    if (!sim || !scenario) return;
+    update(sim.id, (s) => {
+      const settings = analysisSettings(s);
+      const key = field === "cost" ? costKey(scenario.id) : timeKey(scenario.id);
+      return {
+        ...s,
+        scenarios: s.scenarios.map((sc) =>
+          sc.id !== scenario.id
+            ? sc
+            : field === "cost"
+              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: Math.max(0, lower80), high: Math.max(0, upper80), basis: `Model prediction ${fmtMetric(value)} (${note}).`, source: "model" } }
+              : { ...sc, userEdited: true, time: { ...sc.time, low: Math.max(0, lower80), high: Math.max(0, upper80), basis: `Model prediction ${fmtMetric(value)} months (${note}).`, source: "model" } },
+        ),
+        analysis: { ...settings, overrides: { ...settings.overrides, [key]: { distribution: { kind: "normal", mean: value, sd, min: 0, max: null }, source: "model", note } } },
+      };
+    });
+    toast.push({ title: "Linked to scenario", description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's prediction distribution.`, tone: "success" });
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Use prediction in a scenario"
+      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ derived from that interval), labeled as a model output."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!sim || !scenario} onClick={apply}>Apply</Button>
+        </>
+      }
+    >
+      {simulations.length === 0 ? (
+        <p className="text-[13px] text-muted">Create a simulation first.</p>
+      ) : (
+        <div className="grid gap-3">
+          <label className="grid gap-1 text-xs text-muted">
+            Simulation
+            <Select value={simId} onChange={(e) => { setSimId(e.target.value); setScenarioId(""); }}>
+              {simulations.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </Select>
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Scenario
+            <Select value={scenario?.id ?? ""} onChange={(e) => setScenarioId(e.target.value)}>
+              {sim?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </Select>
+          </label>
+          <label className="grid gap-1 text-xs text-muted">
+            Apply to
+            <Select value={field} onChange={(e) => setField(e.target.value as "cost" | "time")}>
+              <option value="cost">Cost ({sim?.scenarios[0]?.cost.currency ?? "currency"})</option>
+              <option value="time">Duration (months)</option>
+            </Select>
+          </label>
+          <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
+            Prediction {fmtMetric(value)} · 80% interval {fmtMetric(lower80)} – {fmtMetric(upper80)} · σ ≈ {fmtMetric(sd)}
+          </p>
+          {model.data_provenance === "synthetic" && (
+            <Callout tone="warn">This model was trained on synthetic data. Its output is useful for exploring the workflow, not as a real-world estimate.</Callout>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function EvaluatePanel({ model, datasets }: { model: ModelRecord; datasets: DatasetSummary[] }) {
+  const candidates = useMemo(() => datasets.filter((d) => d.columns.some((c) => c.name === model.target)), [datasets, model.target]);
+  const [datasetId, setDatasetId] = useState(candidates.find((d) => d.id !== model.dataset_id)?.id ?? candidates[0]?.id ?? "");
+  const [result, setResult] = useState<EvaluateResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      setResult(await analytics.evaluate(model.id, datasetId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Evaluation failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Panel title="Evaluate against observed outcomes" description="Score this model on a separate dataset of real outcomes. This is the only evidence of real-world accuracy.">
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="grid min-w-64 flex-1 gap-1 text-xs text-muted">
+          Dataset with observed {model.target}
+          <Select value={datasetId} onChange={(e) => setDatasetId(e.target.value)}>
+            {candidates.length === 0 && <option value="">No dataset contains “{model.target}”</option>}
+            {candidates.map((d) => (
+              <option key={d.id} value={d.id}>{d.name} ({d.provenance}){d.id === model.dataset_id ? " · training data" : ""}</option>
+            ))}
+          </Select>
+        </label>
+        <Button loading={busy} disabled={!datasetId} onClick={() => void run()}>Evaluate</Button>
+      </div>
+      {datasetId === model.dataset_id && <p className="mt-2 text-xs text-warn">This is the training dataset. Evaluating on it measures in-sample fit, not generalization.</p>}
+      {error && <Callout tone="bad" className="mt-3">{error}</Callout>}
+      {result && (
+        <div className="mt-4 grid gap-4">
+          <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+            <ProvenanceTag p={result.dataset_provenance} /> {result.rows_evaluated.toLocaleString()} rows evaluated
+          </p>
+          <MetricsTable title="Observed-outcome metrics" metrics={result.metrics} baseline={result.baseline_metrics} />
+          {[...result.warnings, ...result.limitations].length > 0 && (
+            <ul className="grid gap-1">
+              {[...result.warnings, ...result.limitations].map((w, i) => (
+                <li key={i} className="flex gap-2 text-xs text-muted"><AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warn" />{w}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}

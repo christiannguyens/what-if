@@ -1,0 +1,114 @@
+"""WHAT IF? analytics service (FastAPI).
+
+Run:  uvicorn app.main:app --reload --port 8000   (from the analytics/ directory)
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from . import config
+from .datasets import registry as dataset_registry
+from .errors import APIError, error_body
+from .routers import datasets, health, models
+
+logger = logging.getLogger("analytics")
+
+HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+}
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, dict):
+        return {str(k): _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    return str(value)
+
+
+def _validation_details(exc: RequestValidationError) -> list[dict[str, Any]]:
+    out = []
+    for err in exc.errors():
+        item = {"loc": list(err.get("loc", ())), "msg": err.get("msg"), "type": err.get("type")}
+        if "input" in err and err.get("type") != "missing":
+            item["input"] = _jsonable(err["input"])
+        out.append(_jsonable(item))
+    return out
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        added = dataset_registry.register_samples()
+        if added:
+            logger.info("Registered %d synthetic sample dataset(s)", len(added))
+    except Exception:  # never block startup on samples
+        logger.exception("Failed to register sample datasets")
+    yield
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="WHAT IF? analytics",
+        version=config.VERSION,
+        description="Dataset validation, model training/evaluation, prediction and model versioning.",
+        lifespan=lifespan,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=config.cors_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(APIError)
+    async def _api_error(_: Request, exc: APIError) -> JSONResponse:
+        return JSONResponse(status_code=exc.status_code, content=error_body(exc.code, exc.message, _jsonable(exc.details)))
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
+        details = _validation_details(exc)
+        first = details[0] if details else {}
+        loc = ".".join(str(x) for x in first.get("loc", []) if x not in ("body", "query", "path"))
+        message = f"Invalid request: {loc + ': ' if loc else ''}{first.get('msg', 'validation failed')}"
+        return JSONResponse(status_code=422, content=error_body("validation_error", message, details))
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = HTTP_CODES.get(exc.status_code, "http_error")
+        message = exc.detail if isinstance(exc.detail, str) else code.replace("_", " ")
+        return JSONResponse(status_code=exc.status_code, content=error_body(code, message, None))
+
+    @app.exception_handler(Exception)
+    async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled error")
+        return JSONResponse(
+            status_code=500,
+            content=error_body("internal_error", "An unexpected error occurred.", {"type": type(exc).__name__}),
+        )
+
+    app.include_router(health.router)
+    app.include_router(datasets.router)
+    app.include_router(models.router)
+    return app
+
+
+app = create_app()

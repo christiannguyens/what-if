@@ -1,0 +1,196 @@
+import { ArrowRight, Scale, ShieldAlert } from "lucide-react";
+import type { WorkspaceProps } from "./types";
+import { Badge, Callout, Panel, ProvenanceBadge } from "../../components/ui/Display";
+import { Button } from "../../components/ui/Button";
+import { ChartCard, ScenarioChip, scenarioColor } from "../../components/charts/common";
+import { CriteriaRadar, ScoreRanking, ScoreRankingTable } from "../../components/charts/ScoreCharts";
+import { explainScore } from "../../engine/scoring";
+import { formatMoneyRange, formatMonthRange } from "../../lib/format";
+
+export function OverviewTab({ sim, report, goTo }: WorkspaceProps) {
+  const leader = sim.scenarios.find((s) => s.id === report.leaderId);
+  const runner = sim.scenarios.find((s) => s.id === report.runnerUpId);
+  const leaderScore = report.scores.find((s) => s.scenarioId === report.leaderId);
+  const flip = report.sensitivity[0];
+  const tradeoff = report.tradeoffs.find((t) => t.bId === report.runnerUpId);
+  const caveats = sim.generation?.caveats ?? [];
+  const missing = [...(sim.generation?.missingInformation ?? []), ...sim.scenarios.flatMap((s) => s.missingInformation.map((m) => `${s.name}: ${m}`))];
+
+  return (
+    <div className="grid gap-6">
+      {report.missingRatings > 0 && (
+        <Callout
+          tone="warn"
+          title={`${report.missingRatings} rating${report.missingRatings === 1 ? " is" : "s are"} missing`}
+          action={<Button size="sm" onClick={() => goTo("scoring")} iconRight={<ArrowRight className="size-3.5" />}>Add ratings</Button>}
+        >
+          Missing ratings are scored at the neutral midpoint with maximum uncertainty. Add your own ratings to make the comparison meaningful.
+        </Callout>
+      )}
+
+      <section className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4" aria-label="Summary">
+        <div className="bg-surface p-4">
+          <p className="eyebrow">Highest weighted score</p>
+          {leader && leaderScore ? (
+            <>
+              <p className="mt-2 text-[15px] font-semibold"><ScenarioChip slot={leader.slot} name={leader.name} /></p>
+              <p className="mt-1 text-xs text-muted">
+                <span className="text-lg font-semibold tracking-tight text-fg">{leaderScore.total.toFixed(1)}</span> / 100 under your current priorities
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-muted">—</p>
+          )}
+        </div>
+        <div className="bg-surface p-4">
+          <p className="eyebrow">Margin over next</p>
+          <p className="mt-2 text-lg font-semibold tracking-tight">{report.margin.toFixed(1)} <span className="text-xs font-normal text-muted">points</span></p>
+          {report.tooCloseToCall ? (
+            <Badge tone="warn" className="mt-1">Uncertainty bands overlap</Badge>
+          ) : (
+            <p className="mt-1 text-xs text-muted">Bands do not overlap at stated confidence</p>
+          )}
+        </div>
+        <div className="bg-surface p-4">
+          <p className="eyebrow">Most sensitive priority</p>
+          {flip ? (
+            <>
+              <p className="mt-2 text-[13px] font-medium">{flip.criterionName}</p>
+              <p className="mt-1 text-xs text-muted">
+                {flip.direction === "increase" ? "Raising" : "Lowering"} it from {Math.round(flip.currentWeight)} to about {Math.round(flip.thresholdWeight)} puts {flip.challengerName} ahead.
+              </p>
+            </>
+          ) : (
+            <p className="mt-2 text-xs text-muted">No single weight change within 0–100 flips the leader. The ranking is robust to individual priority changes.</p>
+          )}
+        </div>
+        <div className="bg-surface p-4">
+          <p className="eyebrow">Rated coverage</p>
+          <p className="mt-2 text-lg font-semibold tracking-tight">
+            {Math.round((report.scores.reduce((s, x) => s + x.coverage, 0) / Math.max(1, report.scores.length)) * 100)}%
+          </p>
+          <p className="mt-1 text-xs text-muted">Share of importance backed by an actual rating</p>
+        </div>
+      </section>
+
+      <div className="grid gap-6 xl:grid-cols-[1.3fr_1fr]">
+        <ChartCard
+          title="Weighted score"
+          description="Bar = score under current priorities. Shaded band = plausible range given each rating's confidence."
+          chart={<ScoreRanking report={report} scenarios={sim.scenarios} />}
+          table={<ScoreRankingTable report={report} scenarios={sim.scenarios} />}
+          footer={leaderScore ? <>How it's calculated: {explainScore(leaderScore)}</> : null}
+          actions={<Button size="sm" variant="ghost" onClick={() => goTo("scoring")}>Adjust weights</Button>}
+        />
+        <ChartCard
+          title="Criteria profile"
+          description="Ratings per criterion (0–10, higher is better)."
+          chart={<CriteriaRadar scenarios={sim.scenarios} criteria={sim.input.criteria} height={280} />}
+        />
+      </div>
+
+      {tradeoff && leader && runner && (
+        <Panel title="Key tradeoff" description={`What you gain and give up choosing ${leader.name} over ${runner.name}.`}>
+          <div className="grid gap-6 md:grid-cols-2">
+            <TradeoffList title={`Where ${leader.name} is stronger`} slot={leader.slot} edges={tradeoff.aAdvantages} />
+            <TradeoffList title={`Where ${runner.name} is stronger`} slot={runner.slot} edges={tradeoff.bAdvantages.map((e) => ({ ...e, delta: -e.delta, weightedDelta: -e.weightedDelta }))} />
+          </div>
+        </Panel>
+      )}
+
+      <section>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-[13px] font-semibold">Scenarios at a glance</h2>
+          <Button size="sm" variant="ghost" iconRight={<ArrowRight className="size-3.5" />} onClick={() => goTo("scenarios")}>Details & editing</Button>
+        </div>
+        <div className="grid gap-4 lg:grid-cols-3">
+          {sim.scenarios.map((s) => {
+            const score = report.scores.find((x) => x.scenarioId === s.id);
+            const topRisk = [...s.risks].sort((a, b) => rank(b.impact) + rank(b.likelihood) - rank(a.impact) - rank(a.likelihood))[0];
+            return (
+              <article key={s.id} className="flex flex-col rounded-lg border border-line bg-surface p-4" style={{ boxShadow: `inset 0 2px 0 ${scenarioColor(s.slot)}` }}>
+                <div className="flex items-start justify-between gap-2">
+                  <ScenarioChip slot={s.slot} name={s.name} className="text-[13px] font-semibold text-fg" />
+                  <span className="num text-[13px] text-fg">{score?.total.toFixed(1)}</span>
+                </div>
+                <p className="mt-2 line-clamp-3 text-[13px] leading-relaxed text-muted">{s.summary}</p>
+                <dl className="mt-4 grid grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <dt className="text-subtle">Est. cost</dt>
+                    <dd className="num mt-0.5 text-fg">{formatMoneyRange(s.cost.low, s.cost.high, s.cost.currency)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-subtle">Est. duration</dt>
+                    <dd className="num mt-0.5 text-fg">{formatMonthRange(s.time.low, s.time.high)}</dd>
+                  </div>
+                </dl>
+                {topRisk && (
+                  <p className="mt-4 flex gap-2 border-t border-line pt-3 text-xs text-muted">
+                    <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-warn" aria-hidden />
+                    <span className="line-clamp-2">{topRisk.text}</span>
+                  </p>
+                )}
+                <div className="mt-auto flex items-center gap-1.5 pt-3">
+                  <ProvenanceBadge source={s.origin} />
+                  {s.userEdited && <ProvenanceBadge source="user" />}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {(caveats.length > 0 || missing.length > 0) && (
+        <div className="grid gap-6 md:grid-cols-2">
+          {caveats.length > 0 && (
+            <Panel title="Caveats">
+              <ul className="grid list-disc gap-1.5 pl-4 text-[13px] text-muted">
+                {caveats.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+          {missing.length > 0 && (
+            <Panel title="Information that would sharpen this model" description="Gaps the generator flagged instead of guessing.">
+              <ul className="grid list-disc gap-1.5 pl-4 text-[13px] text-muted">
+                {missing.slice(0, 8).map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </Panel>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function rank(l: "low" | "medium" | "high") {
+  return l === "high" ? 2 : l === "medium" ? 1 : 0;
+}
+
+function TradeoffList({ title, slot, edges }: { title: string; slot: number; edges: Array<{ criterionId: string; criterionName: string; delta: number; weightedDelta: number }> }) {
+  return (
+    <div>
+      <h3 className="flex items-center gap-2 text-[13px] font-medium">
+        <Scale className="size-3.5" style={{ color: scenarioColor(slot) }} aria-hidden />
+        {title}
+      </h3>
+      {edges.length === 0 ? (
+        <p className="mt-2 text-xs text-subtle">No criterion where it rates higher.</p>
+      ) : (
+        <ul className="mt-2 grid gap-1.5">
+          {edges.map((e) => (
+            <li key={e.criterionId} className="flex items-center justify-between gap-2 text-[13px]">
+              <span className="text-muted">{e.criterionName}</span>
+              <span className="num text-xs text-fg">
+                +{e.delta.toFixed(1)} rating · +{e.weightedDelta.toFixed(1)} pts
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,292 @@
+import { useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import type { Simulation } from "../../types/domain";
+import { useSimulations } from "../../state/SimulationsProvider";
+import { useToast } from "../../components/ui/Toast";
+import { useAiStatus } from "../../state/useAiStatus";
+import { computeScoreReport } from "../../engine/scoring";
+import { generateAllScenarios, regenerateScenario } from "../../services/ai/scenarioService";
+import { Button } from "../../components/ui/Button";
+import { Badge, Callout, EmptyState, Skeleton } from "../../components/ui/Display";
+import { ConfirmDialog, Menu } from "../../components/ui/Overlay";
+import { cn } from "../../lib/cn";
+import { relativeTime } from "../../lib/format";
+import { OverviewTab } from "./OverviewTab";
+import { ScenariosTab } from "./ScenariosTab";
+import { ScoringTab } from "./ScoringTab";
+import { VisualizeTab } from "./VisualizeTab";
+import { MonteCarloTab } from "./MonteCarloTab";
+import { SensitivityTab } from "./SensitivityTab";
+import { InputsTab } from "./InputsTab";
+import type { WorkspaceProps } from "./types";
+
+const TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "scenarios", label: "Scenarios" },
+  { key: "scoring", label: "Scoring" },
+  { key: "visualize", label: "Visualize" },
+  { key: "simulate", label: "Monte Carlo" },
+  { key: "sensitivity", label: "Sensitivity" },
+  { key: "inputs", label: "Inputs" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+
+export default function SimulationPage() {
+  const { id } = useParams<{ id: string }>();
+  const { get, status, update, duplicate, remove, saveState, saveError } = useSimulations();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { status: ai } = useAiStatus();
+  const [params, setParams] = useSearchParams();
+  const tab = (TABS.find((t) => t.key === params.get("tab"))?.key ?? "overview") as TabKey;
+  const sim = id ? get(id) : undefined;
+
+  const [busy, setBusy] = useState<"all" | string | null>(null);
+  const [confirmRegen, setConfirmRegen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+
+  const report = useMemo(() => (sim ? computeScoreReport(sim.scenarios, sim.input.criteria) : null), [sim]);
+  const aiAvailable = ai.state === "ready" && ai.available;
+
+  if (status === "loading") {
+    return (
+      <div className="grid gap-4">
+        <Skeleton className="h-6 w-1/3" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
+  if (!sim || !report) {
+    return (
+      <EmptyState
+        title="Simulation not found"
+        description="It may have been deleted, or it was saved in a different browser or account."
+        action={<Button variant="primary" onClick={() => navigate("/app")}>Back to simulations</Button>}
+      />
+    );
+  }
+
+  const mutate = (fn: (s: Simulation) => Simulation) => update(sim.id, fn);
+  const setTab = (t: TabKey) => setParams(t === "overview" ? {} : { tab: t }, { replace: true });
+
+  const regenerateAll = async () => {
+    setConfirmRegen(false);
+    setBusy("all");
+    try {
+      const outcome = await generateAllScenarios(sim.input, { useAi: aiAvailable }, sim.scenarios);
+      mutate((s) => ({ ...s, scenarios: outcome.scenarios, generation: outcome.meta, isSample: false, analysis: s.analysis ? { ...s.analysis, overrides: {}, baselineScenarioId: null } : undefined }));
+      toast.push({
+        title: outcome.meta.engine === "ai" ? "Scenarios regenerated" : "Scenarios rebuilt with the template engine",
+        description: outcome.meta.warnings[0] ?? (outcome.meta.engine === "ai" ? `Using ${outcome.meta.model}` : undefined),
+        tone: outcome.meta.warnings.length ? "warn" : "success",
+      });
+    } catch (e) {
+      toast.push({ title: "Regeneration failed", description: e instanceof Error ? e.message : undefined, tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const regenerateOne = async (scenarioId: string) => {
+    setBusy(scenarioId);
+    try {
+      const { scenario, engine, warnings } = await regenerateScenario(sim, scenarioId, { useAi: aiAvailable });
+      mutate((s) => ({
+        ...s,
+        scenarios: s.scenarios.map((x) => (x.id === scenarioId ? scenario : x)),
+        generation: s.generation ? { ...s.generation, warnings: [...s.generation.warnings, ...warnings].slice(-5) } : s.generation,
+      }));
+      toast.push({ title: `Regenerated "${scenario.name}"`, description: warnings[0] ?? (engine === "ai" ? "AI estimate with your assumptions kept" : "Template engine"), tone: warnings.length ? "warn" : "success" });
+    } catch (e) {
+      toast.push({ title: "Regeneration failed", description: e instanceof Error ? e.message : undefined, tone: "error" });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onDuplicate = async () => {
+    const copy = await duplicate(sim.id);
+    if (copy) {
+      toast.push({ title: "Duplicated", description: copy.title, tone: "success" });
+      navigate(`/app/sim/${copy.id}`);
+    }
+  };
+
+  const onDelete = async () => {
+    await remove(sim.id);
+    toast.push({ title: "Simulation deleted", description: sim.title, tone: "success" });
+    navigate("/app");
+  };
+
+  const props: WorkspaceProps = { sim, report, mutate, regenerateOne, busy, aiAvailable, goTo: setTab };
+  const engine = sim.generation?.engine;
+  const warnings = sim.generation?.warnings ?? [];
+
+  return (
+    <div className="animate-fade-in">
+      <nav className="flex items-center gap-1 text-xs text-subtle" aria-label="Breadcrumb">
+        <Link to="/app" className="hover:text-fg">Simulations</Link>
+        <ChevronRight className="size-3" aria-hidden />
+        <span className="truncate text-muted">{sim.title}</span>
+      </nav>
+
+      <header className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          {editingTitle ? (
+            <input
+              autoFocus
+              aria-label="Simulation title"
+              defaultValue={sim.title}
+              maxLength={140}
+              onBlur={(e) => {
+                const v = e.target.value.trim();
+                if (v && v !== sim.title) mutate((s) => ({ ...s, title: v, input: { ...s.input, title: v } }));
+                setEditingTitle(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                if (e.key === "Escape") setEditingTitle(false);
+              }}
+              className="w-full rounded-md border border-accent bg-surface-2 px-2 py-1 text-xl font-semibold focus:outline-none"
+            />
+          ) : (
+            <h1>
+              <button type="button" onClick={() => setEditingTitle(true)} className="rounded-md text-left text-xl font-semibold hover:text-accent-strong" title="Rename">
+                {sim.title}
+              </button>
+            </h1>
+          )}
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-subtle">
+            <Badge>{sim.input.category}</Badge>
+            {sim.isSample || engine === "sample" ? (
+              <Badge tone="warn" title="Illustrative sample content">Sample data</Badge>
+            ) : engine === "ai" ? (
+              <Badge tone="ai" title={`Generated by ${sim.generation?.model}`}>AI estimate · {sim.generation?.model}</Badge>
+            ) : (
+              <Badge title="Built by the offline template generator">Template</Badge>
+            )}
+            <span>Updated {relativeTime(sim.updatedAt)}</span>
+            <SaveIndicator state={saveState} error={saveError} />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            icon={<RefreshCw className={cn("size-3.5", busy === "all" && "animate-spin")} />}
+            onClick={() => setConfirmRegen(true)}
+            disabled={busy !== null}
+          >
+            {busy === "all" ? "Regenerating…" : "Regenerate all"}
+          </Button>
+          <Menu
+            label="More actions"
+            trigger={<MoreHorizontal className="size-4" />}
+            items={[
+              { label: "Duplicate", icon: <Copy />, onSelect: () => void onDuplicate() },
+              { label: "Delete", icon: <Trash2 />, onSelect: () => setConfirmDelete(true), tone: "danger" },
+            ]}
+          />
+        </div>
+      </header>
+
+      <div className="mt-4 flex items-center gap-2 rounded-md border border-line bg-surface px-3 py-2 text-xs text-muted">
+        <AlertTriangle className="size-3.5 shrink-0 text-warn" aria-hidden />
+        <span>
+          These scenarios are <span className="text-fg">hypothetical models</span> for thinking through tradeoffs. They are not predictions. Scores reflect the ratings and priorities shown, nothing more.
+        </span>
+      </div>
+
+      {warnings.length > 0 && (
+        <Callout
+          tone="warn"
+          className="mt-3"
+          title={warnings.length === 1 ? "Generation note" : `${warnings.length} generation notes`}
+          action={
+            <Button size="sm" variant="ghost" onClick={() => mutate((s) => (s.generation ? { ...s, generation: { ...s.generation, warnings: [] } } : s))}>
+              Dismiss
+            </Button>
+          }
+        >
+          <ul className="list-disc pl-4">
+            {warnings.slice(0, 4).map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </Callout>
+      )}
+
+      <div className="sticky top-12 z-20 -mx-4 mt-5 border-b border-line bg-bg/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
+        <div role="tablist" aria-label="Simulation sections" className="-mb-px flex gap-1 overflow-x-auto">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              role="tab"
+              type="button"
+              aria-selected={tab === t.key}
+              onClick={() => setTab(t.key)}
+              className={cn(
+                "relative h-10 shrink-0 px-3 text-[13px] font-medium transition-colors",
+                tab === t.key ? "text-fg" : "text-muted hover:text-fg",
+              )}
+            >
+              {t.label}
+              {tab === t.key && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-6" role="tabpanel" key={tab}>
+        <div className="animate-rise">
+          {tab === "overview" && <OverviewTab {...props} />}
+          {tab === "scenarios" && <ScenariosTab {...props} />}
+          {tab === "scoring" && <ScoringTab {...props} />}
+          {tab === "visualize" && <VisualizeTab {...props} />}
+          {tab === "simulate" && <MonteCarloTab {...props} />}
+          {tab === "sensitivity" && <SensitivityTab {...props} />}
+          {tab === "inputs" && <InputsTab {...props} />}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmRegen}
+        onCancel={() => setConfirmRegen(false)}
+        onConfirm={() => void regenerateAll()}
+        tone="primary"
+        title="Regenerate all three scenarios?"
+        confirmLabel={aiAvailable ? "Regenerate with Claude" : "Rebuild with template"}
+        description={
+          <>
+            Scenario text, estimates and ratings will be replaced. Assumptions you wrote or verified are kept and passed to the generator. Monte Carlo overrides are reset.
+            {!aiAvailable && " AI is unavailable, so the template generator will be used."}
+          </>
+        }
+      />
+      <ConfirmDialog
+        open={confirmDelete}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => void onDelete()}
+        title="Delete simulation?"
+        description={<>“{sim.title}” will be permanently removed.</>}
+        confirmLabel="Delete"
+      />
+      {busy === "all" && (
+        <div className="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4" role="status">
+          <div className="flex items-center gap-2 rounded-full border border-line-strong bg-elevated px-4 py-2 text-[13px] shadow-2xl">
+            <Loader2 className="size-4 animate-spin text-accent" />
+            {aiAvailable ? "Claude is modeling three scenarios… this can take up to a minute." : "Rebuilding scenarios…"}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SaveIndicator({ state, error }: { state: string; error: string | null }) {
+  if (state === "saving") return <span className="inline-flex items-center gap-1"><Loader2 className="size-3 animate-spin" />Saving</span>;
+  if (state === "error") return <span className="inline-flex items-center gap-1 text-bad" title={error ?? undefined}><CloudOff className="size-3" />Not saved</span>;
+  if (state === "saved") return <span className="inline-flex items-center gap-1"><Check className="size-3" />Saved</span>;
+  return null;
+}

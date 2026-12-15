@@ -135,7 +135,7 @@ async function callAi(endpoint: string, request: GenerationRequest) {
       body: JSON.stringify(request),
       signal: controller.signal,
     });
-  } catch (error) {
+  } catch {
     if (controller.signal.aborted) throw new AiGenerationError("timeout", "The AI request timed out.");
     throw new AiGenerationError("network", "The AI endpoint could not be reached.");
   } finally {
