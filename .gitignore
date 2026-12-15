@@ -1,0 +1,14 @@
+node_modules
+dist
+.env
+.env.local
+*.local
+.DS_Store
+supabase/.temp
+analytics/.venv
+analytics/storage
+__pycache__
+.pytest_cache
+e2e/artifacts
+test-results
+playwright-report
