@@ -45,7 +45,7 @@ export function ScenariosTab(props: WorkspaceProps) {
   );
 }
 
-function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, sim }: WorkspaceProps & { scenario: Scenario }) {
+function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, aiLabel, sim }: WorkspaceProps & { scenario: Scenario }) {
   const [editing, setEditing] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const color = scenarioColor(scenario.slot);
@@ -195,7 +195,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
         title={`Regenerate "${scenario.name}"?`}
         description={
           aiAvailable
-            ? "Claude will rebuild this scenario. Your assumptions are kept verbatim and the rest is made consistent with them. The other scenarios are unchanged."
+            ? `${aiLabel} will rebuild this scenario. Your assumptions are kept verbatim and the rest is made consistent with them. The other scenarios are unchanged.`
             : "AI is unavailable, so the template generator will rebuild this scenario. Your assumptions are kept."
         }
         footer={
@@ -221,7 +221,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, si
                 void regenerateOne(scenario.id);
               }}
             >
-              {aiAvailable ? "Regenerate with Claude" : "Rebuild with template"}
+              {aiAvailable ? `Regenerate with ${aiLabel}` : "Rebuild with template"}
             </Button>
           </>
         }

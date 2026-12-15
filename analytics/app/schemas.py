@@ -48,6 +48,7 @@ class HealthResponse(BaseModel):
     datasets: int
     models: int
     libraries: dict[str, str]
+    storage: Literal["persistent", "ephemeral"] = "persistent"
 
 
 # --------------------------------------------------------------------------- datasets

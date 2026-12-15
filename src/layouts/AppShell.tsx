@@ -4,7 +4,7 @@ import { Cloud, HardDrive, LayoutGrid, LineChart, Menu as MenuIcon, Plus, Settin
 import { Wordmark } from "../components/Logo";
 import { useSimulations } from "../state/SimulationsProvider";
 import { useAuth } from "../state/AuthProvider";
-import { useAiStatus } from "../state/useAiStatus";
+import { aiLabelOf, useAiStatus } from "../state/useAiStatus";
 import { cn } from "../lib/cn";
 import { scenarioLetter } from "../engine/defaults";
 
@@ -21,7 +21,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const recent = simulations.slice(0, 6);
 
   const aiLabel =
-    status.state === "checking" ? "Checking AI…" : status.available ? "Claude connected" : "Template mode";
+    status.state === "checking" ? "Checking AI…" : status.available ? `${aiLabelOf(status)} connected` : "Template mode";
   const aiColor = status.state === "checking" ? "bg-subtle" : status.available ? "bg-good" : "bg-warn";
 
   return (

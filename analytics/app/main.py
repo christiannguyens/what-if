@@ -6,6 +6,7 @@ Run:  uvicorn app.main:app --reload --port 8000   (from the analytics/ directory
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -71,9 +72,30 @@ def create_app() -> FastAPI:
         description="Dataset validation, model training/evaluation, prediction and model versioning.",
         lifespan=lifespan,
     )
+    origins = config.cors_origins()
+    origin_regex = config.cors_origin_regex()
+    compiled_regex = re.compile(origin_regex) if origin_regex else None
+
+    if config.enforce_origin():
+
+        @app.middleware("http")
+        async def _require_allowed_origin(request: Request, call_next):
+            if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+                origin = (request.headers.get("origin") or "").rstrip("/")
+                allowed = origin in origins or bool(compiled_regex and compiled_regex.fullmatch(origin))
+                if not allowed:
+                    return JSONResponse(
+                        status_code=403,
+                        content=error_body("forbidden", "This origin may not modify data on this service.", None),
+                    )
+            return await call_next(request)
+
+    # Added after the origin check so CORS is the outermost layer and its
+    # headers are present on every response, including the 403 above.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=config.cors_origins(),
+        allow_origins=origins,
+        allow_origin_regex=origin_regex,
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],

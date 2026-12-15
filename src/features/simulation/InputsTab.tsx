@@ -10,7 +10,7 @@ import { ConstraintsSection, DecisionSection, OptionsSection, PrioritiesSection,
  * Edit the decision itself. Changes are staged and applied together, because
  * option and criterion changes ripple into scenarios and scoring.
  */
-export function InputsTab({ sim, mutate, aiAvailable }: WorkspaceProps) {
+export function InputsTab({ sim, mutate, aiAvailable, aiLabel }: WorkspaceProps) {
   const [draft, setDraft] = useState<DecisionInput>(() => structuredClone(sim.input));
   const [errors, setErrors] = useState<InputErrors>({});
   const dirty = JSON.stringify(draft) !== JSON.stringify(sim.input);
@@ -62,7 +62,7 @@ export function InputsTab({ sim, mutate, aiAvailable }: WorkspaceProps) {
       <Callout tone="info">
         <span className="inline-flex items-center gap-1.5">
           <RefreshCw className="size-3.5" aria-hidden />
-          Changing options or the situation doesn't rewrite existing scenarios. Use <strong className="text-fg">Regenerate all</strong> afterwards{aiAvailable ? " to have Claude rebuild them" : ""}. New criteria start unrated.
+          Changing options or the situation doesn't rewrite existing scenarios. Use <strong className="text-fg">Regenerate all</strong> afterwards{aiAvailable ? ` to have ${aiLabel} rebuild them` : ""}. New criteria start unrated.
         </span>
       </Callout>
 

@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { checkAiAvailability, type AiAvailability } from "../services/ai/scenarioService";
+import { aiProviderLabel, checkAiAvailability, type AiAvailability } from "../services/ai/scenarioService";
 
 export type AiStatus = { state: "checking" } | ({ state: "ready" } & AiAvailability);
+
+/** "Gemini", "Claude", or "AI" when the provider is unknown or unavailable. */
+export function aiLabelOf(status: AiStatus): string {
+  return status.state === "ready" && status.available ? aiProviderLabel(status.provider) : "AI";
+}
 
 export function useAiStatus(): { status: AiStatus; refresh: () => void } {
   const [status, setStatus] = useState<AiStatus>({ state: "checking" });

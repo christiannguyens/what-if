@@ -20,6 +20,7 @@ def health() -> dict:
         "version": config.VERSION,
         "datasets": dataset_registry.count(),
         "models": model_registry.count(),
+        "storage": config.storage_mode(),
         "libraries": {
             "sklearn": sklearn.__version__,
             "statsmodels": statsmodels.__version__,

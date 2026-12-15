@@ -54,11 +54,45 @@ def models_dir() -> Path:
     return path
 
 
+def _flag(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def cors_origins() -> list[str]:
-    origins = list(DEFAULT_CORS_ORIGINS)
+    """Allowed browser origins.
+
+    ``ANALYTICS_CORS_ORIGINS`` adds comma-separated origins (for example the
+    production frontend). ``ANALYTICS_CORS_INCLUDE_LOCALHOST=false`` drops the
+    local development origins, which a public deployment does not need.
+    """
+    origins = list(DEFAULT_CORS_ORIGINS) if _flag("ANALYTICS_CORS_INCLUDE_LOCALHOST", True) else []
     extra = os.environ.get("ANALYTICS_CORS_ORIGINS", "")
     for item in extra.split(","):
         item = item.strip().rstrip("/")
         if item and item not in origins:
             origins.append(item)
     return origins
+
+
+def cors_origin_regex() -> str | None:
+    """Optional full-match regex for extra origins, e.g. Vercel preview URLs:
+    ``https://what-if(-[a-z0-9-]+)?\\.vercel\\.app``."""
+    raw = os.environ.get("ANALYTICS_CORS_ORIGIN_REGEX", "").strip()
+    return raw or None
+
+
+def enforce_origin() -> bool:
+    """When true, state-changing requests (POST, PUT, PATCH, DELETE) must carry
+    an ``Origin`` header that is allowed by the CORS settings. CORS alone does
+    not stop a foreign page from *sending* a simple request such as a
+    multipart upload; this does. Off by default for local use and scripts."""
+    return _flag("ANALYTICS_ENFORCE_ORIGIN", False)
+
+
+def storage_mode() -> str:
+    """``ephemeral`` when the host discards the data directory on restart
+    (e.g. a free Render instance), so the UI can warn users."""
+    return "ephemeral" if _flag("ANALYTICS_EPHEMERAL_STORAGE", False) else "persistent"

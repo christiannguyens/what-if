@@ -1,0 +1,33 @@
+# Render Blueprint for the WHAT IF? analytics service (analytics/).
+# Render > New > Blueprint > pick this repository. Nothing here is secret.
+# See DEPLOYMENT.md for the full walkthrough and the free-plan limits.
+services:
+  - type: web
+    name: what-if-analytics
+    runtime: python
+    plan: free
+    region: oregon
+    rootDir: analytics
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.14.10
+      # Your Vercel production URL, e.g. https://what-if.vercel.app (no trailing slash).
+      # Set it in the Render dashboard; sync: false keeps it out of this file.
+      - key: ANALYTICS_CORS_ORIGINS
+        sync: false
+      # Optional: allow Vercel preview deployments too (regex, full match).
+      - key: ANALYTICS_CORS_ORIGIN_REGEX
+        sync: false
+      # A public deployment does not need the localhost development origins.
+      - key: ANALYTICS_CORS_INCLUDE_LOCALHOST
+        value: "false"
+      # Refuse uploads, training and deletes that don't come from an allowed origin.
+      - key: ANALYTICS_ENFORCE_ORIGIN
+        value: "true"
+      # The free plan has no persistent disk: tell the UI so it can warn users.
+      - key: ANALYTICS_EPHEMERAL_STORAGE
+        value: "true"

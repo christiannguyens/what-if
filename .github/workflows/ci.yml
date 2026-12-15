@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "build/**"]
+    branches: [main, "build/**", "deploy/**"]
   pull_request:
   workflow_dispatch:
 
@@ -26,7 +26,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Vercel function bundle is up to date
+        run: npm run check:api
       - run: npm run build
+      - name: No secrets in the browser bundle or functions
+        run: npm run check:secrets
 
   analytics:
     name: Analytics service tests
@@ -50,8 +54,8 @@ jobs:
     needs: [frontend, analytics]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # No Anthropic credentials are provided. The tests use the offline template
-    # engine and intercept the AI endpoint, so they never call Claude.
+    # No AI credentials are provided. The tests use the offline template
+    # engine and intercept the AI endpoint, so they never call a model.
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -91,6 +95,31 @@ jobs:
       - name: Failure-mode tests
         if: ${{ !cancelled() && steps.services.outcome == 'success' }}
         run: node e2e/failures.mjs
+
+      # Production builds served by `vite preview`, as on Vercel but with no
+      # backend: one default build, and one pointed at a fake analytics host
+      # that e2e/production.mjs intercepts.
+      - name: Build and serve production bundles
+        id: preview
+        if: ${{ !cancelled() }}
+        run: |
+          npx vite build --outDir "$RUNNER_TEMP/dist-default" --emptyOutDir
+          VITE_ANALYTICS_URL=https://analytics.whatif.test npx vite build --outDir "$RUNNER_TEMP/dist-hosted" --emptyOutDir
+          nohup npx vite preview --outDir "$RUNNER_TEMP/dist-default" --port 4173 --strictPort > "$RUNNER_TEMP/preview-default.log" 2>&1 &
+          nohup npx vite preview --outDir "$RUNNER_TEMP/dist-hosted" --port 4174 --strictPort > "$RUNNER_TEMP/preview-hosted.log" 2>&1 &
+          for url in http://localhost:4173/ http://localhost:4174/; do
+            for _ in $(seq 1 60); do
+              curl -fsS "$url" > /dev/null 2>&1 && break
+              sleep 1
+            done
+            curl -fsS "$url" > /dev/null || { echo "::error::$url did not start"; exit 1; }
+          done
+      - name: Smoke test the production build
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
+        run: node e2e/smoke.mjs http://localhost:4173
+      - name: Production checks (PWA, iPhone, no backend, sleeping analytics)
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
+        run: node e2e/production.mjs http://localhost:4174
 
       - name: Collect server logs
         if: ${{ always() }}

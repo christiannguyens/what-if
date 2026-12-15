@@ -211,3 +211,61 @@ def test_404s(client):
 def test_cors_headers(client):
     r = client.options("/health", headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"})
     assert r.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+
+def _app_client(monkeypatch, data_dir, **env):
+    from fastapi.testclient import TestClient
+
+    from app.main import create_app
+
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return TestClient(create_app())
+
+
+def test_cors_production_settings(monkeypatch, data_dir):
+    with _app_client(
+        monkeypatch,
+        data_dir,
+        ANALYTICS_CORS_ORIGINS="https://what-if.example.app/",
+        ANALYTICS_CORS_ORIGIN_REGEX=r"https://what-if(-[a-z0-9-]+)?\.vercel\.app",
+        ANALYTICS_CORS_INCLUDE_LOCALHOST="false",
+    ) as c:
+        def allowed(origin: str) -> str | None:
+            r = c.options("/health", headers={"Origin": origin, "Access-Control-Request-Method": "GET"})
+            return r.headers.get("access-control-allow-origin")
+
+        assert allowed("https://what-if.example.app") == "https://what-if.example.app"
+        assert allowed("https://what-if-git-main-someone.vercel.app") == "https://what-if-git-main-someone.vercel.app"
+        assert allowed("https://evil.vercel.app") is None
+        assert allowed("https://what-if.vercel.app.evil.example") is None
+        assert allowed("http://localhost:5173") is None
+
+
+def test_enforce_origin_blocks_cross_site_writes(monkeypatch, data_dir):
+    with _app_client(
+        monkeypatch,
+        data_dir,
+        ANALYTICS_CORS_ORIGINS="https://what-if.example.app",
+        ANALYTICS_ENFORCE_ORIGIN="true",
+    ) as c:
+        files = {"file": ("x.csv", b"a,b\n1,2\n3,4\n", "text/csv")}
+        data = {"name": "fromEvil", "provenance": "real"}
+        r = c.post("/datasets", files=files, data=data, headers={"Origin": "http://evil.example"})
+        assert r.status_code == 403
+        assert r.json()["error"]["code"] == "forbidden"
+        # No Origin header at all (e.g. curl) is also refused for writes.
+        assert c.post("/datasets", files=files, data=data).status_code == 403
+        assert c.delete("/datasets/anything").status_code == 403
+        # Reads stay open, and an allowed origin can write.
+        assert c.get("/datasets").status_code == 200
+        ok = c.post("/datasets", files=files, data={"name": "ok", "provenance": "real"}, headers={"Origin": "https://what-if.example.app"})
+        assert ok.status_code != 403
+        assert ok.headers.get("access-control-allow-origin") == "https://what-if.example.app"
+
+
+def test_health_reports_storage_mode(monkeypatch, data_dir):
+    with _app_client(monkeypatch, data_dir) as c:
+        assert c.get("/health").json()["storage"] == "persistent"
+    with _app_client(monkeypatch, data_dir, ANALYTICS_EPHEMERAL_STORAGE="true") as c:
+        assert c.get("/health").json()["storage"] == "ephemeral"

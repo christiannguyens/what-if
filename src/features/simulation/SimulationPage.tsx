@@ -4,7 +4,7 @@ import { AlertTriangle, Check, ChevronRight, CloudOff, Copy, Loader2, MoreHorizo
 import type { Simulation } from "../../types/domain";
 import { useSimulations } from "../../state/SimulationsProvider";
 import { useToast } from "../../components/ui/Toast";
-import { useAiStatus } from "../../state/useAiStatus";
+import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
 import { computeScoreReport } from "../../engine/scoring";
 import { generateAllScenarios, regenerateScenario } from "../../services/ai/scenarioService";
 import { Button } from "../../components/ui/Button";
@@ -49,6 +49,7 @@ export default function SimulationPage() {
 
   const report = useMemo(() => (sim ? computeScoreReport(sim.scenarios, sim.input.criteria) : null), [sim]);
   const aiAvailable = ai.state === "ready" && ai.available;
+  const aiLabel = aiLabelOf(ai);
 
   if (status === "loading") {
     return (
@@ -121,14 +122,14 @@ export default function SimulationPage() {
     navigate("/app");
   };
 
-  const props: WorkspaceProps = { sim, report, mutate, regenerateOne, busy, aiAvailable, goTo: setTab };
+  const props: WorkspaceProps = { sim, report, mutate, regenerateOne, busy, aiAvailable, aiLabel, goTo: setTab };
   const engine = sim.generation?.engine;
   const warnings = sim.generation?.warnings ?? [];
 
   return (
     <div className="animate-fade-in">
       <nav className="flex items-center gap-1 text-xs text-subtle" aria-label="Breadcrumb">
-        <Link to="/app" className="hover:text-fg">Simulations</Link>
+        <Link to="/app" className="-my-2 inline-block py-2 hover:text-fg">Simulations</Link>
         <ChevronRight className="size-3" aria-hidden />
         <span className="truncate text-muted">{sim.title}</span>
       </nav>
@@ -256,7 +257,7 @@ export default function SimulationPage() {
         onConfirm={() => void regenerateAll(aiAvailable)}
         tone="primary"
         title="Regenerate all three scenarios?"
-        confirmLabel={aiAvailable ? "Regenerate with Claude" : "Rebuild with template"}
+        confirmLabel={aiAvailable ? `Regenerate with ${aiLabel}` : "Rebuild with template"}
         secondary={aiAvailable ? { label: "Use template (offline)", onClick: () => void regenerateAll(false) } : undefined}
         description={
           <>
@@ -277,7 +278,7 @@ export default function SimulationPage() {
         <div className="fixed inset-x-0 bottom-6 z-40 flex justify-center px-4" role="status">
           <div className="flex items-center gap-2 rounded-full border border-line-strong bg-elevated px-4 py-2 text-[13px] shadow-2xl">
             <Loader2 className="size-4 animate-spin text-accent" />
-            {aiAvailable ? "Claude is modeling three scenarios… this can take up to a minute." : "Rebuilding scenarios…"}
+            {aiAvailable ? `${aiLabel} is modeling three scenarios… this can take up to a minute.` : "Rebuilding scenarios…"}
           </div>
         </div>
       )}

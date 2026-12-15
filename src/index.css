@@ -190,3 +190,32 @@
 .recharts-sector:focus {
   outline: none;
 }
+
+/*
+ * iOS Safari zooms the page into any focused text field smaller than 16px.
+ * On phones and other touch screens, render fields at 16px. Unlayered, so it
+ * takes precedence over Tailwind's (layered) text-size utilities.
+ */
+@media (max-width: 639px), (pointer: coarse) {
+  input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Bigger slider hit areas and thumbs on touch screens. */
+@media (pointer: coarse) {
+  .range {
+    height: 32px;
+  }
+  .range::-webkit-slider-thumb {
+    width: 22px;
+    height: 22px;
+    margin-top: -9px;
+  }
+  .range::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+  }
+}

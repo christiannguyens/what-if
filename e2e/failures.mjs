@@ -39,7 +39,7 @@ await check("AI failure falls back to the template engine with a warning", async
   let posts = 0;
   await page.route("**/api/generate-scenarios", (route) => {
     if (route.request().method() === "GET") {
-      return route.fulfill({ json: { available: true, model: "claude-opus-5-5" } });
+      return route.fulfill({ json: { available: true, model: "gemini-test", provider: "gemini" } });
     }
     posts++;
     return route.fulfill({ status: 500, json: { ok: false, error: { code: "upstream_error", message: "Simulated failure" } } });
@@ -47,7 +47,8 @@ await check("AI failure falls back to the template engine with a warning", async
   await page.goto(BASE + "/app/new", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Fill with an example" }).click();
   for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("radio", { name: /Claude/ }).click();
+  await page.getByText("Gemini connected").first().waitFor();
+  await page.getByRole("radio", { name: /AI \(Gemini\)/ }).click();
   await page.getByRole("button", { name: "Generate scenarios" }).click();
   await page.waitForURL(/\/app\/sim\//, { timeout: 30000 });
   await page.getByText(/Template scenarios are shown instead/).first().waitFor();

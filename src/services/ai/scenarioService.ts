@@ -11,6 +11,7 @@ import {
   type GenerationEnvelope,
   type GenerationErrorCode,
   type GenerationRequest,
+  type AiProvider,
   type HealthResponse,
 } from "../../../supabase/functions/_shared/contract";
 import type { DecisionInput, GenerationMeta, Scenario, Simulation } from "../../types/domain";
@@ -32,15 +33,29 @@ export class AiGenerationError extends Error {
 }
 
 export type AiAvailability =
-  | { available: true; model: string; endpoint: string }
+  | { available: true; model: string; endpoint: string; provider?: AiProvider }
   | { available: false; reason: string };
 
+/** Display name of the model provider behind the AI endpoint. */
+export function aiProviderLabel(provider: AiProvider | undefined): string {
+  if (provider === "gemini") return "Gemini";
+  if (provider === "anthropic") return "Claude";
+  return "AI";
+}
+
+/**
+ * Where the browser sends generation requests:
+ *   1. VITE_AI_ENDPOINT, when set;
+ *   2. the Supabase Edge Function, when Supabase is configured;
+ *   3. otherwise /api/generate-scenarios on the same origin: the Vite dev
+ *      proxy locally, or the Vercel Function in production. If nothing
+ *      answers there, the health check fails and the app uses templates.
+ */
 export function resolveEndpoint(): string | null {
   if (env.aiDisabled) return null;
   if (env.aiEndpoint) return env.aiEndpoint;
   if (supabaseConfigured) return `${env.supabaseUrl!.replace(/\/$/, "")}/functions/v1/generate-scenarios`;
-  if (env.isDev) return "/api/generate-scenarios";
-  return null;
+  return "/api/generate-scenarios";
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -70,7 +85,7 @@ async function probe(): Promise<AiAvailability> {
     const res = await fetch(endpoint, { method: "GET", headers: await authHeaders(), signal: controller.signal });
     if (!res.ok) return { available: false, reason: `AI endpoint responded with ${res.status}.` };
     const body = (await res.json()) as Partial<HealthResponse>;
-    if (body.available && body.model) return { available: true, model: body.model, endpoint };
+    if (body.available && body.model) return { available: true, model: body.model, endpoint, provider: body.provider };
     return { available: false, reason: body.reason ?? "The AI endpoint reports it is not configured." };
   } catch {
     return { available: false, reason: "The AI endpoint could not be reached." };

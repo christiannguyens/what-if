@@ -142,9 +142,13 @@ export type GenerationErrorCode =
   | "rate_limited"
   | "upstream_error";
 
+export type AiProvider = "anthropic" | "gemini";
+
 export interface HealthResponse {
   available: boolean;
   model: string | null;
+  /** Which model provider serves this endpoint. Absent from older servers. */
+  provider?: AiProvider;
   reason?: string;
 }
 

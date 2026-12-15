@@ -124,7 +124,7 @@ export default function SettingsPage() {
           <p className="text-[13px] text-muted">
             The optional FastAPI service powers dataset import, model training and evaluation in Predictive analytics.
           </p>
-          <p className="num mt-1 text-xs text-subtle">Base URL: {analyticsBaseUrl()}</p>
+          <p className="num mt-1 text-xs text-subtle">Base URL: {analyticsBaseUrl() ?? "not configured (set VITE_ANALYTICS_URL)"}</p>
         </Panel>
 
         <Panel title="Data">

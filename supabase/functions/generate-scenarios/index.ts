@@ -29,8 +29,8 @@ Deno.serve(async (req: Request) => {
 
   if (req.method === "GET") {
     const health: HealthResponse = apiKey
-      ? { available: true, model: AI_MODEL }
-      : { available: false, model: null, reason: "ANTHROPIC_API_KEY secret is not set." };
+      ? { available: true, model: AI_MODEL, provider: "anthropic" }
+      : { available: false, model: null, provider: "anthropic", reason: "ANTHROPIC_API_KEY secret is not set." };
     return json(health);
   }
 

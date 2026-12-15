@@ -4,8 +4,28 @@
  */
 const raw = import.meta.env;
 
-export function analyticsBaseUrl(): string {
-  return ((raw.VITE_ANALYTICS_URL as string | undefined)?.trim() || "http://localhost:8000").replace(/\/$/, "");
+/**
+ * Base URL of the analytics service: VITE_ANALYTICS_URL, or
+ * http://localhost:8000 during local development. A production build without
+ * VITE_ANALYTICS_URL has no analytics service (null), rather than probing the
+ * visitor's own machine.
+ */
+export function analyticsBaseUrl(): string | null {
+  const configured = (raw.VITE_ANALYTICS_URL as string | undefined)?.trim();
+  if (configured) return configured.replace(/\/$/, "");
+  return raw.DEV ? "http://localhost:8000" : null;
+}
+
+/** True when the service runs on this machine (so setup instructions apply). */
+export function analyticsIsLocal(): boolean {
+  const base = analyticsBaseUrl();
+  if (!base) return false;
+  try {
+    const host = new URL(base).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
 }
 
 export type DataProvenance = "real" | "synthetic";
@@ -38,6 +58,8 @@ export interface Health {
   datasets: number;
   models: number;
   libraries: Record<string, string>;
+  /** "ephemeral" when the host deletes uploads and models on restart. Absent on older servers. */
+  storage?: "persistent" | "ephemeral";
 }
 
 export interface ColumnProfile {
@@ -165,10 +187,12 @@ export class AnalyticsError extends Error {
 
 async function request<T>(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   const controller = new AbortController();
+  const base = analyticsBaseUrl();
+  if (!base) throw new AnalyticsError("not_configured", "No analytics service is configured for this deployment.", null);
   const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? 60_000);
   let res: Response;
   try {
-    res = await fetch(`${analyticsBaseUrl()}${path}`, { ...init, signal: controller.signal });
+    res = await fetch(`${base}${path}`, { ...init, signal: controller.signal });
   } catch {
     if (controller.signal.aborted) throw new AnalyticsError("timeout", "The analytics service took too long to respond.", null);
     throw new AnalyticsError("offline", "The analytics service is not reachable.", null);
@@ -191,7 +215,11 @@ async function request<T>(path: string, init: RequestInit & { timeoutMs?: number
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 export const analytics = {
-  health: () => request<Health>("/health", { timeoutMs: 4000 }),
+  /**
+   * A hosted service on a free plan may be asleep; waking it can take about a
+   * minute, so remote health checks wait longer than local ones.
+   */
+  health: (timeoutMs = analyticsIsLocal() ? 4000 : 75_000) => request<Health>("/health", { timeoutMs }),
   listDatasets: () => request<{ datasets: DatasetSummary[] }>("/datasets").then((r) => r.datasets),
   getDataset: (id: string) => request<DatasetDetail>(`/datasets/${encodeURIComponent(id)}`),
   deleteDataset: (id: string) => request<{ id: string; deleted: boolean }>(`/datasets/${encodeURIComponent(id)}`, { method: "DELETE" }),

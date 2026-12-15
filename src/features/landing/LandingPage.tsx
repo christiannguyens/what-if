@@ -136,7 +136,7 @@ export function LandingPage() {
             <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2">
               {[
                 { icon: User, label: "You", tone: "text-fg", body: "Anything you entered or edited. Always wins over generated content." },
-                { icon: Sparkles, label: "AI estimate", tone: "text-prov-ai", body: "Hypothetical estimates from Claude, with ranges, a stated basis and confidence." },
+                { icon: Sparkles, label: "AI estimate", tone: "text-prov-ai", body: "Hypothetical estimates from an AI model, with ranges, a stated basis and confidence." },
                 { icon: Calculator, label: "Calculated", tone: "text-accent", body: "Deterministic results from the scoring and simulation engines." },
                 { icon: BadgeCheck, label: "Verified", tone: "text-good", body: "Assumptions you've confirmed against a source you cite." },
                 { icon: LayoutTemplate, label: "Template", tone: "text-muted", body: "Structure assembled offline from your inputs only, with no outside knowledge." },

@@ -6,7 +6,7 @@ import { emptyDecisionInput, defaultCriteria } from "../../engine/defaults";
 import { planTargets } from "../../engine/targets";
 import { generateAllScenarios } from "../../services/ai/scenarioService";
 import { useSimulations } from "../../state/SimulationsProvider";
-import { useAiStatus } from "../../state/useAiStatus";
+import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
 import { useToast } from "../../components/ui/Toast";
 import { Button } from "../../components/ui/Button";
 import { Badge, Callout, Panel } from "../../components/ui/Display";
@@ -222,7 +222,7 @@ export default function NewSimulationPage() {
               {step === "priorities" && <PrioritiesSection input={input} onChange={update} errors={errors} />}
               {step === "constraints" && <ConstraintsSection input={input} onChange={update} />}
               {step === "review" && (
-                <Review input={input} targets={targets} engine={engine} setEngine={setEngine} aiAvailable={aiAvailable} aiChecking={ai.state === "checking"} aiReason={ai.state === "ready" && !ai.available ? ai.reason : null} />
+                <Review input={input} targets={targets} engine={engine} setEngine={setEngine} aiAvailable={aiAvailable} aiLabel={aiLabelOf(ai)} aiChecking={ai.state === "checking"} aiReason={ai.state === "ready" && !ai.available ? ai.reason : null} />
               )}
             </div>
           </Panel>
@@ -247,7 +247,7 @@ export default function NewSimulationPage() {
               <ul className="grid gap-2 text-[13px]">
                 {[
                   "Validating your inputs",
-                  engine === "ai" ? "Asking Claude for three distinct scenarios" : "Assembling template scenarios",
+                  engine === "ai" ? `Asking ${aiLabelOf(ai)} for three distinct scenarios` : "Assembling template scenarios",
                   "Checking the response against the schema",
                   "Scoring and saving",
                 ].map((label, i) => (
@@ -275,6 +275,7 @@ function Review({
   engine,
   setEngine,
   aiAvailable,
+  aiLabel,
   aiChecking,
   aiReason,
 }: {
@@ -283,6 +284,7 @@ function Review({
   engine: "ai" | "template";
   setEngine: (e: "ai" | "template") => void;
   aiAvailable: boolean;
+  aiLabel: string;
   aiChecking: boolean;
   aiReason: string | null;
 }) {
@@ -349,7 +351,7 @@ function Review({
             disabled={!aiAvailable}
             onSelect={() => setEngine("ai")}
             icon={<Sparkles className="size-4 text-prov-ai" />}
-            title="Claude"
+            title={aiLabel === "AI" ? "AI" : `AI (${aiLabel})`}
             badge={aiChecking ? <Badge>Checking…</Badge> : aiAvailable ? <Badge tone="good">Available</Badge> : <Badge tone="warn">Unavailable</Badge>}
             body={aiAvailable || aiChecking ? "Writes richer scenarios with estimated costs, timelines and ratings, all labeled as AI estimates. No research or citations." : aiReason ?? "Not configured."}
           />
