@@ -3,10 +3,12 @@ import { ChartCard, DataTable, Legend } from "../../components/charts/common";
 import { CriteriaRadar, PriorityBreakdown, RatingDotPlot } from "../../components/charts/ScoreCharts";
 import { CostTable, RangeChart, RiskMatrix, RiskTable, TimelineChart, TimelineTable, costFormatter } from "../../components/charts/ScenarioCharts";
 import { formatMonths } from "../../lib/format";
+import { scenariosForDisplay } from "../../engine/scoring";
 
 export function VisualizeTab({ sim, report }: WorkspaceProps) {
   const currencies = new Set(sim.scenarios.map((s) => s.cost.currency));
   const currency = sim.scenarios[0]?.cost.currency ?? sim.input.constraints.currency;
+  const rated = scenariosForDisplay(sim.scenarios, report);
   const legend = <Legend items={sim.scenarios.map((s) => ({ slot: s.slot, name: s.name }))} />;
 
   return (
@@ -20,18 +22,18 @@ export function VisualizeTab({ sim, report }: WorkspaceProps) {
         <ChartCard
           title="Tradeoffs by criterion"
           description="Each dot is a scenario's rating. Wide gaps on heavily weighted criteria drive the result."
-          chart={<RatingDotPlot scenarios={sim.scenarios} criteria={sim.input.criteria} report={report} />}
+          chart={<RatingDotPlot scenarios={rated} criteria={sim.input.criteria} report={report} />}
           table={
             <DataTable
               head={["Criterion", ...sim.scenarios.map((s) => s.name)]}
-              rows={sim.input.criteria.map((c) => [c.name, ...sim.scenarios.map((s) => s.ratings.find((r) => r.criterionId === c.id)?.value ?? "—")])}
+              rows={sim.input.criteria.map((c) => [c.name, ...rated.map((s) => s.ratings.find((r) => r.criterionId === c.id)?.value ?? "—")])}
             />
           }
         />
         <ChartCard
           title="Rating profile"
           description="The overall shape of each scenario across criteria."
-          chart={<CriteriaRadar scenarios={sim.scenarios} criteria={sim.input.criteria} height={300} />}
+          chart={<CriteriaRadar scenarios={rated} criteria={sim.input.criteria} height={300} />}
         />
       </div>
 

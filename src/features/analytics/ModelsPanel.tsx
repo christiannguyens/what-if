@@ -331,7 +331,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
         </div>
       </div>
       {p && typeof p.value === "number" && p.lower_80 != null && p.upper_80 != null && (
-        <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} />
+        <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} warnings={result?.warnings ?? []} />
       )}
     </Panel>
   );
@@ -339,36 +339,100 @@ function PredictPanel({ model }: { model: ModelRecord }) {
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
 
-/** Push a regression prediction interval into a scenario's cost or duration, labeled with provenance. */
-function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }: { open: boolean; onClose: () => void; model: ModelRecord; value: number; lower80: number; upper80: number }) {
+/** Months per unit, for converting a duration model's output into scenario months. */
+const MONTHS_PER: Record<"days" | "weeks" | "months" | "years", number> = { days: 12 / 365.25, weeks: 12 / 52.1775, months: 1, years: 12 };
+type TimeUnit = keyof typeof MONTHS_PER;
+
+function unitHint(model: ModelRecord): { currency: string | null; time: TimeUnit | null } {
+  const u = (model.target_unit ?? "").trim();
+  if (!u) return { currency: null, time: null };
+  const lower = u.toLowerCase();
+  const time = (["days", "weeks", "months", "years"] as const).find((t) => lower === t || lower === t.slice(0, -1)) ?? null;
+  return { currency: time ? null : /^[A-Za-z]{3}$/.test(u) ? u.toUpperCase() : null, time };
+}
+
+/**
+ * Push a regression prediction into a scenario's cost or duration, labeled
+ * with provenance. The model's distribution is stored as a Monte Carlo
+ * override (unrounded); the scenario's range shows the model's 80% interval,
+ * and the previous range is kept in the basis note.
+ */
+function LinkToScenarioDialog({
+  open,
+  onClose,
+  model,
+  value,
+  lower80,
+  upper80,
+  warnings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  model: ModelRecord;
+  value: number;
+  lower80: number;
+  upper80: number;
+  warnings: string[];
+}) {
   const { simulations, update } = useSimulations();
   const toast = useToast();
+  const hint = unitHint(model);
   const [simId, setSimId] = useState(simulations[0]?.id ?? "");
   const sim = simulations.find((s) => s.id === simId);
   const [scenarioId, setScenarioId] = useState("");
-  const [field, setField] = useState<"cost" | "time">("cost");
+  const [field, setField] = useState<"cost" | "time">(hint.time ? "time" : "cost");
+  const [timeUnit, setTimeUnit] = useState<TimeUnit>(hint.time ?? "months");
+  const [currencyConfirmed, setCurrencyConfirmed] = useState(false);
   const scenario = sim?.scenarios.find((s) => s.id === scenarioId) ?? sim?.scenarios[0];
-  const sd = Math.max(1e-6, (upper80 - lower80) / (2 * NORMAL_Z80));
-  const note = `${model.name} v${model.version} · 80% interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}`;
+  const currency = scenario?.cost.currency || sim?.input.constraints.currency || "USD";
+  const currencyMismatch = field === "cost" && hint.currency != null && hint.currency !== currency;
+  const unitOk = field === "time" ? true : hint.currency ? !currencyMismatch : currencyConfirmed;
+
+  // Convert to the scenario's unit (months for duration).
+  const factor = field === "time" ? MONTHS_PER[timeUnit] : 1;
+  const mean = value * factor;
+  const lo = Math.max(0, lower80 * factor);
+  const hi = Math.max(0, upper80 * factor);
+  // σ from the 80% interval's half-width (never rounded: a small σ stays small, not zero).
+  const sd = Math.max(1e-9, ((upper80 - lower80) * factor) / (2 * NORMAL_Z80));
+  const unitLabel = field === "time" ? (timeUnit === "months" ? "months" : `${timeUnit} → months`) : currency;
+  const note = `${model.name} v${model.version} · 80% interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
+  const counted = sim?.input.criteria.some((c) => c.kind === field) ?? false;
 
   const apply = () => {
-    if (!sim || !scenario) return;
+    if (!sim || !scenario || !unitOk) return;
     update(sim.id, (s) => {
       const settings = analysisSettings(s);
       const key = field === "cost" ? costKey(scenario.id) : timeKey(scenario.id);
+      const prev = field === "cost" ? scenario.cost : scenario.time;
+      const prevText = prev.low != null && prev.high != null && prev.source !== "model" ? ` Previous estimate: ${prev.low}–${prev.high}${field === "cost" ? ` ${currency}` : " months"} (${prev.source}).` : "";
+      const caveats = warnings.length ? ` Prediction warnings: ${warnings.join(" ")}` : "";
+      const basis = `Model prediction ${fmtMetric(mean)}${field === "cost" ? ` ${currency}` : " months"} (${note}).${prevText}${caveats}`;
       return {
         ...s,
         scenarios: s.scenarios.map((sc) =>
           sc.id !== scenario.id
             ? sc
             : field === "cost"
-              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: round2(Math.max(0, lower80)), high: round2(Math.max(0, upper80)), basis: `Model prediction ${fmtMetric(value)} (${note}).`, source: "model" } }
-              : { ...sc, userEdited: true, time: { ...sc.time, low: round2(Math.max(0, lower80)), high: round2(Math.max(0, upper80)), basis: `Model prediction ${fmtMetric(value)} months (${note}).`, source: "model" } },
+              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: round2(lo), high: round2(hi), basis, source: "model" } }
+              : { ...sc, userEdited: true, time: { ...sc.time, low: round2(lo), high: round2(hi), basis, source: "model" } },
         ),
-        analysis: { ...settings, overrides: { ...settings.overrides, [key]: { distribution: { kind: "normal", mean: round2(value), sd: round2(sd), min: 0, max: null }, source: "model", note } } },
+        analysis: {
+          ...settings,
+          overrides: {
+            ...settings.overrides,
+            [key]: { distribution: { kind: "normal", mean, sd, min: 0, max: null }, source: "model", note: warnings.length ? `${note} · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : note },
+          },
+        },
       };
     });
-    toast.push({ title: "Linked to scenario", description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's prediction distribution.`, tone: "success" });
+    toast.push({
+      title: "Linked to scenario",
+      description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's prediction distribution in Monte Carlo.${
+        counted ? "" : ` It is shown alongside the score; add a ${field === "cost" ? "cost" : "duration"} criterion in Inputs to make it count.`
+      }`,
+      tone: "success",
+    });
     onClose();
   };
 
@@ -377,11 +441,11 @@ function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }:
       open={open}
       onClose={onClose}
       title="Use prediction in a scenario"
-      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ derived from that interval), labeled as a model output."
+      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ derived from that interval, truncated at 0), labeled as a model output."
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!sim || !scenario} onClick={apply}>Apply</Button>
+          <Button variant="primary" disabled={!sim || !scenario || !unitOk} onClick={apply}>Apply</Button>
         </>
       }
     >
@@ -404,13 +468,39 @@ function LinkToScenarioDialog({ open, onClose, model, value, lower80, upper80 }:
           <label className="grid gap-1 text-xs text-muted">
             Apply to
             <Select value={field} onChange={(e) => setField(e.target.value as "cost" | "time")}>
-              <option value="cost">Cost ({sim?.scenarios[0]?.cost.currency ?? "currency"})</option>
+              <option value="cost">Cost ({currency})</option>
               <option value="time">Duration (months)</option>
             </Select>
           </label>
+          {field === "time" ? (
+            <label className="grid gap-1 text-xs text-muted">
+              The model predicts {model.target} in
+              <Select value={timeUnit} onChange={(e) => setTimeUnit(e.target.value as TimeUnit)} aria-label="Prediction unit">
+                {(Object.keys(MONTHS_PER) as TimeUnit[]).map((u) => <option key={u} value={u}>{u}</option>)}
+              </Select>
+              {hint.time && <span className="text-[11px] text-subtle">Recorded with the model: {model.target_unit}</span>}
+            </label>
+          ) : hint.currency ? (
+            currencyMismatch ? (
+              <Callout tone="bad">This model predicts amounts in {hint.currency}, but this scenario's cost is in {currency}. Convert outside the app, or pick a scenario in {hint.currency}.</Callout>
+            ) : (
+              <p className="text-xs text-muted">Unit recorded with the model: {hint.currency}.</p>
+            )
+          ) : (
+            <label className="flex items-start gap-2 text-xs text-muted">
+              <input type="checkbox" className="mt-0.5" checked={currencyConfirmed} onChange={(e) => setCurrencyConfirmed(e.target.checked)} />
+              <span>The model predicts {model.target} as an amount in <span className="text-fg">{currency}</span> (no unit was recorded with this model).</span>
+            </label>
+          )}
           <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
-            Prediction {fmtMetric(value)} · 80% interval {fmtMetric(lower80)} – {fmtMetric(upper80)} · σ ≈ {fmtMetric(sd)}
+            Prediction {fmtMetric(mean)} · 80% interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
           </p>
+          {warnings.length > 0 && (
+            <Callout tone="warn" title="This prediction came with warnings">
+              <ul className="grid list-disc gap-1 pl-4">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+              <span className="mt-1 block">They will be kept in the scenario's note.</span>
+            </Callout>
+          )}
           {model.data_provenance === "synthetic" && (
             <Callout tone="warn">This model was trained on synthetic data. Its output is useful for exploring the workflow, not as a real-world estimate.</Callout>
           )}

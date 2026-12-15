@@ -3,6 +3,7 @@
  * structurally valid but semantically off (out-of-range ratings, unknown
  * criterion ids, inverted ranges). Every repair is reported as a warning.
  */
+import { isDerived } from "./derived";
 import type { AiScenario } from "../../supabase/functions/_shared/contract";
 import type { CriterionRating, DecisionInput, Scenario } from "../types/domain";
 import { uid, nowIso } from "../lib/id";
@@ -35,7 +36,7 @@ export function normalizeAiScenario(
 ): Scenario {
   const label = ai.name.trim() || target.name || `Scenario ${target.slot + 1}`;
 
-  const ratings: CriterionRating[] = input.criteria.map((c) => {
+  const ratings: CriterionRating[] = input.criteria.filter((c) => !isDerived(c)).map((c) => {
     const r = ai.ratings.find((x) => x.criterionId === c.id);
     if (!r) {
       warnings.push(`"${label}": no rating returned for ${c.name}; marked as missing.`);

@@ -502,6 +502,28 @@ export function pairwise(a: Omit<ScenarioScore, "rank">, b: Omit<ScenarioScore, 
   return { aId: a.scenarioId, bId: b.scenarioId, aAdvantages: aAdv, bAdvantages: bAdv, netPoints: a.total - b.total };
 }
 
+/**
+ * Scenarios with the calculated cost/duration ratings filled in, for charts
+ * and tables that read ratings directly. Never saved.
+ */
+export function scenariosForDisplay(scenarios: Scenario[], report: ScoreReport): Scenario[] {
+  return scenarios.map((s) => {
+    const score = report.scores.find((x) => x.scenarioId === s.id);
+    const derived = score?.contributions.filter((c) => c.derivedFrom) ?? [];
+    if (derived.length === 0) return s;
+    const extra: CriterionRating[] = derived.map((c) => ({
+      criterionId: c.criterionId,
+      value: c.imputed ? null : Math.round(c.rating * 10) / 10,
+      rationale: c.imputed
+        ? `No ${c.derivedFrom === "cost" ? "cost" : "duration"} estimate yet.`
+        : `Calculated from the ${c.derivedFrom === "cost" ? "cost" : "duration"} estimate.`,
+      confidence: "medium",
+      source: "calculated",
+    }));
+    return { ...s, ratings: [...s.ratings.filter((r) => !extra.some((e) => e.criterionId === r.criterionId)), ...extra] };
+  });
+}
+
 /** Plain-language explanation of how one scenario's score was produced. */
 export function explainScore(score: Omit<ScenarioScore, "rank">): string {
   const top = [...score.contributions].sort((a, b) => b.points - a.points).slice(0, 2);

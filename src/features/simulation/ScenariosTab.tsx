@@ -1,3 +1,4 @@
+import { scenariosForDisplay } from "../../engine/scoring";
 import { useState, type ReactNode } from "react";
 import { BadgeCheck, Check, Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import type { Assumption, Level, ListItem, Milestone, Risk, Scenario } from "../../types/domain";
@@ -45,7 +46,8 @@ export function ScenariosTab(props: WorkspaceProps) {
   );
 }
 
-function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, aiLabel, sim }: WorkspaceProps & { scenario: Scenario }) {
+function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, aiLabel, sim, report }: WorkspaceProps & { scenario: Scenario }) {
+  const displayed = scenariosForDisplay([scenario], report)[0];
   const [editing, setEditing] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const color = scenarioColor(scenario.slot);
@@ -173,7 +175,7 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, ai
       <Panel title="Ratings" description="How this scenario performs on each criterion (0–10, higher is better). Edit all scenarios side by side in the Scoring tab.">
         <ul className="grid grid-cols-1 gap-3">
           {sim.input.criteria.map((c) => {
-            const r = scenario.ratings.find((x) => x.criterionId === c.id);
+            const r = displayed?.ratings.find((x) => x.criterionId === c.id);
             return (
               <li key={c.id} className="grid grid-cols-1 gap-2 border-b border-line/60 pb-3 last:border-0 last:pb-0 sm:grid-cols-[160px_70px_minmax(0,1fr)] sm:items-start">
                 <span className="text-[13px] font-medium">{c.name}</span>

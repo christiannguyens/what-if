@@ -2,12 +2,13 @@
  * Editors for DecisionInput sections. Shared by the creation wizard and the
  * workspace "Inputs" tab so both always behave identically.
  */
-import { Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Calculator, Plus, RotateCcw, Trash2 } from "lucide-react";
 import type { Constraints, Criterion, DecisionCategory, DecisionInput, DecisionOption, Level } from "../../types/domain";
 import { Button, IconButton } from "../../components/ui/Button";
 import { Field, Input, NumberInput, Segmented, Select, Slider, Textarea } from "../../components/ui/Form";
 import { CATEGORIES, defaultCriteria } from "../../engine/defaults";
 import { uid } from "../../lib/id";
+import { criterionKind, DERIVED_CRITERIA, type DerivedKind } from "../../engine/derived";
 
 export type InputErrors = Partial<Record<"title" | "situation" | "options" | "criteria" | "goals", string>>;
 
@@ -151,7 +152,14 @@ export function CriteriaEditor({
           <div key={c.id} className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-2/50 p-3 md:grid-cols-[minmax(0,1fr)_minmax(180px,1.2fr)_88px_32px] md:items-center">
             <div className="min-w-0">
               <Input aria-label="Criterion name" value={c.name} maxLength={60} onChange={(e) => set(c.id, { name: e.target.value })} className="font-medium" />
-              {!compact && (
+              {criterionKind(c) !== "rated" ? (
+                <p className="mt-1 flex items-start gap-1.5 px-2.5 text-xs text-subtle">
+                  <Calculator className="mt-0.5 size-3 shrink-0" aria-hidden />
+                  <span>
+                    {DERIVED_CRITERIA[criterionKind(c) as DerivedKind].description} Rated against your {criterionKind(c) === "cost" ? "budget" : "time horizon"} if set, otherwise the largest estimate.
+                  </span>
+                </p>
+              ) : !compact && (
                 <input
                   aria-label={`${c.name || "Criterion"} meaning`}
                   value={c.description}
@@ -178,6 +186,19 @@ export function CriteriaEditor({
         <Button size="sm" icon={<Plus className="size-3.5" />} onClick={() => onChange([...criteria, { id: uid(), name: "", description: "Higher = more favorable to you.", weight: 50 }])} disabled={criteria.length >= 10}>
           Add criterion
         </Button>
+        {(["cost", "time"] as const).map((kind) => (
+          <Button
+            key={kind}
+            size="sm"
+            variant="ghost"
+            icon={<Calculator className="size-3.5" />}
+            title={`Score each scenario on its ${kind === "cost" ? "cost" : "duration"} estimate`}
+            onClick={() => onChange([...criteria, { id: uid(), name: DERIVED_CRITERIA[kind].name, description: DERIVED_CRITERIA[kind].description, weight: 50, kind }])}
+            disabled={criteria.length >= 10 || criteria.some((c) => criterionKind(c) === kind)}
+          >
+            Add {kind === "cost" ? "cost" : "duration"} from estimates
+          </Button>
+        ))}
         <Button size="sm" variant="ghost" icon={<RotateCcw className="size-3.5" />} onClick={() => onChange(defaultCriteria())}>
           Reset to defaults
         </Button>

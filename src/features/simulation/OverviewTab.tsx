@@ -4,7 +4,7 @@ import { Badge, Callout, Panel, ProvenanceBadge } from "../../components/ui/Disp
 import { Button } from "../../components/ui/Button";
 import { ChartCard, ScenarioChip, scenarioColor } from "../../components/charts/common";
 import { CriteriaRadar, ScoreRanking, ScoreRankingTable } from "../../components/charts/ScoreCharts";
-import { explainScore } from "../../engine/scoring";
+import { explainScore, scenariosForDisplay } from "../../engine/scoring";
 import { formatMoneyRange, formatMonthRange } from "../../lib/format";
 import { RatingsGrid } from "./RatingsGrid";
 
@@ -127,7 +127,7 @@ export function OverviewTab({ sim, report, goTo, mutate }: WorkspaceProps) {
         <ChartCard
           title="Criteria profile"
           description="Ratings per criterion (0–10, higher is better)."
-          chart={<CriteriaRadar scenarios={sim.scenarios} criteria={sim.input.criteria} height={280} />}
+          chart={<CriteriaRadar scenarios={scenariosForDisplay(sim.scenarios, report)} criteria={sim.input.criteria} height={280} />}
         />
       </div>
 

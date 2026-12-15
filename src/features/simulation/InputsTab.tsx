@@ -1,3 +1,4 @@
+import { isDerived } from "../../engine/derived";
 import { useState } from "react";
 import { RefreshCw, Save, Undo2 } from "lucide-react";
 import type { DecisionInput } from "../../types/domain";
@@ -23,7 +24,7 @@ export function InputsTab({ sim, mutate, aiAvailable, aiLabel }: WorkspaceProps)
     }
     setErrors({});
     mutate((s) => {
-      const criteriaIds = new Set(draft.criteria.map((c) => c.id));
+      const ratedIds = new Set(draft.criteria.filter((c) => !isDerived(c)).map((c) => c.id));
       return {
         ...s,
         title: draft.title.trim() || s.title,
@@ -32,9 +33,9 @@ export function InputsTab({ sim, mutate, aiAvailable, aiLabel }: WorkspaceProps)
         scenarios: s.scenarios.map((sc) => ({
           ...sc,
           ratings: [
-            ...sc.ratings.filter((r) => criteriaIds.has(r.criterionId)),
+            ...sc.ratings.filter((r) => ratedIds.has(r.criterionId)),
             ...draft.criteria
-              .filter((c) => !sc.ratings.some((r) => r.criterionId === c.id))
+              .filter((c) => !isDerived(c) && !sc.ratings.some((r) => r.criterionId === c.id))
               .map((c) => ({ criterionId: c.id, value: null, rationale: "New criterion. Not yet rated.", confidence: "low" as const, source: "user" as const })),
           ],
         })),

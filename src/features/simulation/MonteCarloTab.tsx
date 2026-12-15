@@ -189,7 +189,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
           {costItems.length > 0 && (
             <ChartCard
               title="Cost outcomes"
-              description="Simulated from each scenario's cost distribution."
+              description={sim.input.criteria.some((c) => c.kind === "cost") ? "Simulated from each scenario's cost distribution. Feeds the Cost criterion in the score." : "Simulated from each scenario's cost distribution. Shown alongside the score, not inside it: add a cost criterion in Inputs to make it count."}
               chart={<PercentileStrip items={costItems} domain={[0, costMax]} format={(v) => formatMoney(v, currency)} label="Cost percentiles" />}
               table={<OutcomeTable scenarios={result.scenarios} pick={(s) => s.cost} format={(v) => formatMoney(v, currency)} />}
             />
@@ -197,7 +197,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
           {timeItems.length > 0 && (
             <ChartCard
               title="Duration outcomes"
-              description="Simulated from each scenario's duration distribution."
+              description={sim.input.criteria.some((c) => c.kind === "time") ? "Simulated from each scenario's duration distribution. Feeds the Duration criterion in the score." : "Simulated from each scenario's duration distribution. Shown alongside the score, not inside it: add a duration criterion in Inputs to make it count."}
               chart={<PercentileStrip items={timeItems} domain={[0, timeMax]} format={formatMonths} label="Duration percentiles" />}
               table={<OutcomeTable scenarios={result.scenarios} pick={(s) => s.time} format={formatMonths} />}
             />
@@ -207,7 +207,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
 
       <Panel
         title="Uncertain variables"
-        description="Every rating, weight, cost and duration can carry a probability distribution. Defaults come from each rating's confidence and each estimate's range. Edit any of them and the simulation reruns instantly."
+        description="Every rating, weight, cost and duration can carry a probability distribution. Defaults come from each rating's confidence and each estimate's range. Cost and duration change the score only through a cost or duration criterion. Edit any of them and the simulation reruns instantly."
       >
         <UncertaintyEditor variables={result.layout.variables} scenarioNames={names} onOverride={setOverride} onReset={() => setSettings({ overrides: {} })} />
       </Panel>

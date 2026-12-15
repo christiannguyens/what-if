@@ -120,6 +120,17 @@ await step("changing a priority weight updates the score", async () => {
   expect((await ranking.innerText()) !== before, "ranking text did not change after moving a weight");
 });
 
+await step("an opt-in cost criterion is calculated from estimates", async () => {
+  await page.goto(simUrl + "?tab=inputs", { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Add cost from estimates" }).click();
+  await page.getByRole("button", { name: "Apply changes" }).first().click();
+  await page.goto(simUrl + "?tab=scoring", { waitUntil: "networkidle" });
+  // Template scenarios carry no invented cost estimate, so the criterion asks for one.
+  await page.getByText(/Calculated from each scenario's cost estimate|Calculated: /).first().waitFor();
+  await page.getByText(/No cost estimate/).first().waitFor();
+  expect((await page.getByRole("spinbutton", { name: /rating for Cost/ }).count()) === 0, "derived Cost ratings should not be editable");
+});
+
 await step("Monte Carlo runs and a new seed changes the run", async () => {
   await page.goto(simUrl + "?tab=simulate", { waitUntil: "networkidle" });
   await page.getByText(/5,000 trials/).first().waitFor();
@@ -185,8 +196,11 @@ await step("predict and link the interval to a scenario", async () => {
   await page.getByText("80% interval").first().waitFor();
   await page.getByRole("button", { name: "Use in a scenario" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByText(/trained on synthetic data/i).waitFor();
-  await dialog.getByRole("button", { name: "Apply" }).click();
+  await dialog.getByText(/trained on synthetic data/i).first().waitFor();
+  const apply = dialog.getByRole("button", { name: "Apply" });
+  expect(await apply.isDisabled(), "Apply enabled before the prediction's unit was confirmed");
+  await dialog.getByRole("checkbox").check();
+  await apply.click();
   await page.getByText("Linked to scenario").waitFor();
 });
 

@@ -234,6 +234,14 @@ describe("AI normalizer", () => {
     missingInformation: [],
   };
 
+  it("does not expect or keep AI ratings for criteria derived from estimates", () => {
+    const warnings: string[] = [];
+    const withCost = { ...i, criteria: [...criteria, { id: "cost", name: "Cost", description: "", weight: 40, kind: "cost" as const }] };
+    const s = normalizeAiScenario(ai, target, withCost, warnings);
+    expect(s.ratings.map((r) => r.criterionId)).toEqual(["c1", "c2"]);
+    expect(warnings.join(" ")).not.toMatch(/Cost/);
+  });
+
   it("repairs semantic problems and reports them", () => {
     const warnings: string[] = [];
     const s = normalizeAiScenario(ai, target, i, warnings);

@@ -5,6 +5,7 @@
  * the shared contract, normalizes it into domain objects, and falls back to the
  * deterministic template generator on any failure, with a visible warning.
  */
+import { isDerived } from "../../engine/derived";
 import {
   AiGenerationResultSchema,
   GenerationRequestSchema,
@@ -119,7 +120,7 @@ function toRequest(
         riskTolerance: input.constraints.riskTolerance,
         other: input.constraints.other.map((o) => o.trim()).filter(Boolean).slice(0, 12),
       },
-      criteria: input.criteria.slice(0, 12).map((c) => ({
+      criteria: input.criteria.filter((c) => !isDerived(c)).slice(0, 12).map((c) => ({
         id: c.id,
         name: c.name.slice(0, 80),
         description: c.description.slice(0, 400),

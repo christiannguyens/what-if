@@ -117,6 +117,8 @@ export interface ModelRecord {
   task: Task;
   algorithm: string;
   target: string;
+  /** Unit of the target as recorded at training (e.g. "USD", "months"), when known. */
+  target_unit?: string | null;
   features: string[];
   time_column: string | null;
   dataset_id: string;
