@@ -15,6 +15,7 @@ import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableC
 import type { Level } from "../../types/domain";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
+import { forecastAxis } from "../../lib/forecastAxis";
 
 const NORMAL_Z80 = 1.2815515655446004;
 const NORMAL_Z95 = 1.959963984540054;
@@ -269,6 +270,9 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
   );
 }
 
+/** Forecast chart colours: a bright line over darker bands of the same hue. */
+const FORECAST = { line: "#3fd6c3", band: "#2cc2b0", ring: "#10161d" } as const;
+
 function ForecastPanel({ model }: { model: ModelRecord }) {
   const points = model.forecast?.points ?? [];
   // Periods that can be linked: a value and at least the 80% interval.
@@ -282,6 +286,9 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
     band95: p.lower_95 != null && p.upper_95 != null ? [p.lower_95, p.upper_95] : null,
     band80: p.lower_80 != null && p.upper_80 != null ? [p.lower_80, p.upper_80] : null,
   }));
+  // Fit the y-axis to the forecast and its intervals rather than starting at
+  // 0, which squeezes a series far from zero into a thin strip.
+  const yAxis = forecastAxis(points);
   return (
     <Panel title="Forecast" description={`Next ${model.forecast?.horizon} periods with 80% and 95% prediction intervals. Intervals assume the future resembles the past.`}>
       <div className="h-72 w-full">
@@ -289,10 +296,12 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
           <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="#1e2a36" />
             <XAxis dataKey="time" {...AXIS} tickLine={false} minTickGap={32} />
-            <YAxis {...AXIS} tickLine={false} axisLine={false} width={64} tickFormatter={(v: number) => v.toLocaleString(undefined, { notation: "compact" })} />
-            <Area dataKey="band95" stroke="none" fill="#2cc2b0" fillOpacity={0.1} isAnimationActive={false} />
-            <Area dataKey="band80" stroke="none" fill="#2cc2b0" fillOpacity={0.2} isAnimationActive={false} />
-            <Line dataKey="mean" stroke="#2cc2b0" strokeWidth={2} dot={false} />
+            <YAxis {...AXIS} tickLine={false} axisLine={false} width={64} domain={yAxis?.domain ?? ["auto", "auto"]} ticks={yAxis?.ticks} interval={0} tickFormatter={(v: number) => v.toLocaleString(undefined, { notation: "compact" })} />
+            <Area dataKey="band95" stroke="none" fill={FORECAST.band} fillOpacity={0.14} activeDot={false} isAnimationActive={false} />
+            <Area dataKey="band80" stroke="none" fill={FORECAST.band} fillOpacity={0.26} activeDot={false} isAnimationActive={false} />
+            {/* A surface-coloured ring under the line separates it from the bands. */}
+            <Line dataKey="mean" stroke={FORECAST.ring} strokeWidth={5} dot={false} activeDot={false} isAnimationActive={false} legendType="none" tooltipType="none" />
+            <Line dataKey="mean" stroke={FORECAST.line} strokeWidth={2} dot={false} activeDot={{ r: 5, fill: FORECAST.line, stroke: FORECAST.ring, strokeWidth: 2 }} isAnimationActive={false} />
             <Tooltip
               content={({ active, payload, label }) => {
                 const p = payload?.[0]?.payload as (typeof data)[number] | undefined;
@@ -301,7 +310,7 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
                     active={active}
                     label={label}
                     rows={p ? [
-                      { color: "#2cc2b0", name: "Forecast", value: fmtMetric(p.mean) },
+                      { color: FORECAST.line, name: "Forecast", value: fmtMetric(p.mean) },
                       { name: "80% interval", value: p.band80 ? `${fmtMetric(p.band80[0])} – ${fmtMetric(p.band80[1])}` : "—" },
                       { name: "95% interval", value: p.band95 ? `${fmtMetric(p.band95[0])} – ${fmtMetric(p.band95[1])}` : "—" },
                     ] : []}
@@ -312,6 +321,11 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted" aria-label="Chart key">
+        <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full" style={{ background: FORECAST.line }} aria-hidden />Forecast</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: FORECAST.band, opacity: 0.26 + 0.14 * (1 - 0.26) }} aria-hidden />80% interval</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: FORECAST.band, opacity: 0.14 }} aria-hidden />95% interval</li>
+      </ul>
       {chosen && (
         <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
           <label className="grid gap-1 text-xs text-muted">
