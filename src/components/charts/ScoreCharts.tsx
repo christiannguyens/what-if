@@ -81,9 +81,9 @@ export function CriteriaRadar({ scenarios, criteria, height = 300 }: { scenarios
       <ResponsiveContainer width="100%" height="100%">
         <RadarChart data={data} outerRadius="72%" margin={{ top: 8, right: 36, bottom: 8, left: 36 }}>
           <PolarGrid stroke="#1e2a36" />
-          <PolarAngleAxis dataKey="criterion" tick={{ fill: "#93a1af", fontSize: 11 }} />
+          <PolarAngleAxis dataKey="criterion" tick={{ fill: "var(--color-muted)", fontSize: 11 }} />
           {/* Ticks sit between the first two spokes so they never collide with a criterion label. */}
-          <PolarRadiusAxis domain={[0, 10]} tickCount={6} tick={{ fill: "#6b7885", fontSize: 9 }} axisLine={false} angle={90 - 180 / Math.max(3, criteria.length)} />
+          <PolarRadiusAxis domain={[0, 10]} tickCount={6} tick={{ fill: "var(--color-subtle)", fontSize: 9 }} axisLine={false} angle={90 - 180 / Math.max(3, criteria.length)} />
           {scenarios.map((s) => (
             <Radar key={s.id} dataKey={s.id} name={s.name} stroke={scenarioColor(s.slot)} fill={scenarioColor(s.slot)} fillOpacity={0.08} strokeWidth={2} dot={{ r: 2.5, fill: scenarioColor(s.slot), strokeWidth: 0 }} isAnimationActive animationDuration={500} />
           ))}
@@ -206,7 +206,7 @@ export function ContributionMatrix({ report, scenarios }: { report: ScoreReport;
                     >
                       <div
                         className={cn("num rounded-[3px] px-2 py-1.5 text-right", c.imputed && "outline outline-1 outline-dashed outline-warn/50")}
-                        style={{ background: `rgb(44 194 176 / ${0.06 + intensity * 0.5})`, color: intensity > 0.6 ? "#e6edf3" : "#93a1af" }}
+                        style={{ background: `rgb(44 194 176 / ${0.06 + intensity * 0.5})`, color: intensity > 0.6 ? "var(--color-fg)" : "var(--color-muted)" }}
                       >
                         {c.points.toFixed(1)}
                       </div>

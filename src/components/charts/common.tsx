@@ -66,6 +66,7 @@ export function ChartCard({
           {actions}
           {table && (
             <Segmented
+              className="print:hidden"
               size="sm"
               label="View"
               value={view}

@@ -155,7 +155,7 @@ export function DifferenceHistogram({ comparison, altSlot, height = 180 }: { com
           <CartesianGrid vertical={false} stroke="#1e2a36" />
           <XAxis dataKey="x" tickFormatter={(v: number) => (v > 0 ? `+${v.toFixed(0)}` : v.toFixed(0))} {...AXIS} tickLine={false} minTickGap={24} />
           <YAxis tickFormatter={(v: number) => `${Math.round((v / total) * 100)}%`} {...AXIS} tickLine={false} axisLine={false} width={44} />
-          <ReferenceLine x={data.reduce((best, d) => (Math.abs(d.x) < Math.abs(best) ? d.x : best), Infinity)} stroke="#e6edf3" strokeOpacity={0.5} />
+          <ReferenceLine x={data.reduce((best, d) => (Math.abs(d.x) < Math.abs(best) ? d.x : best), Infinity)} className="ref-neutral" stroke="#e6edf3" strokeOpacity={0.5} />
           <Bar dataKey="count" radius={[3, 3, 0, 0]} isAnimationActive animationDuration={400}>
             {data.map((d, i) => (
               <Cell key={i} fill={d.x1 <= 0 ? "#4a5a6a" : d.x0 >= 0 ? scenarioColor(altSlot) : "#7d8b99"} />

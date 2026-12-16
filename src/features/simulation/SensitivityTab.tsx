@@ -124,7 +124,7 @@ function WeightSweep({ sim }: { sim: WorkspaceProps["sim"] }) {
                 <CartesianGrid vertical={false} stroke="#1e2a36" />
                 <XAxis dataKey="w" type="number" domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} {...AXIS} tickLine={false} label={{ value: `${criterion.name} importance`, position: "insideBottom", offset: 0, fill: "#6b7885", fontSize: 11 }} height={40} />
                 <YAxis domain={[(lo: number) => Math.max(0, Math.floor(lo - 2)), (hi: number) => Math.min(100, Math.ceil(hi + 2))]} allowDecimals={false} {...AXIS} tickLine={false} axisLine={false} width={44} />
-                <ReferenceLine x={criterion.weight} stroke="#e6edf3" strokeOpacity={0.5} label={{ value: "current", position: "top", fill: "#93a1af", fontSize: 10 }} />
+                <ReferenceLine x={criterion.weight} className="ref-neutral" stroke="#e6edf3" strokeOpacity={0.5} label={{ value: "current", position: "top", fill: "var(--color-muted)", fontSize: 10 }} />
                 {sim.scenarios.map((s) => (
                   <Line key={s.id} dataKey={s.id} name={s.name} stroke={scenarioColor(s.slot)} strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "#10161d" }} isAnimationActive animationDuration={400} />
                 ))}

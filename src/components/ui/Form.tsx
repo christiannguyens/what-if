@@ -97,11 +97,12 @@ interface SegmentedProps<T extends string> {
   options: Array<{ value: T; label: ReactNode }>;
   label: string;
   size?: "sm" | "md";
+  className?: string;
 }
 
-export function Segmented<T extends string>({ value, onChange, options, label, size = "md" }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ value, onChange, options, label, size = "md", className }: SegmentedProps<T>) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-md border border-line-strong bg-surface-2 p-0.5">
+    <div role="radiogroup" aria-label={label} className={cn("inline-flex rounded-md border border-line-strong bg-surface-2 p-0.5", className)}>
       {options.map((o) => (
         <button
           key={o.value}

@@ -136,12 +136,12 @@
   .range::-webkit-slider-runnable-track {
     height: 4px;
     border-radius: 999px;
-    background: linear-gradient(to right, var(--track-fill, var(--color-accent)) 0%, var(--track-fill, var(--color-accent)) var(--fill, 50%), #2a3846 var(--fill, 50%), #2a3846 100%);
+    background: linear-gradient(to right, var(--track-fill, var(--color-accent)) 0%, var(--track-fill, var(--color-accent)) var(--fill, 50%), var(--color-line-strong) var(--fill, 50%), var(--color-line-strong) 100%);
   }
   .range::-moz-range-track {
     height: 4px;
     border-radius: 999px;
-    background: #2a3846;
+    background: var(--color-line-strong);
   }
   .range::-moz-range-progress {
     height: 4px;
@@ -180,6 +180,22 @@
 /* Recharts polish. Theme variables, so charts follow the print palette. */
 .recharts-cartesian-grid line {
   stroke: var(--color-line);
+}
+/* Radar chart grid. */
+.recharts-polar-grid-angle line,
+.recharts-polar-grid-concentric-polygon,
+.recharts-polar-grid-concentric-circle {
+  stroke: var(--color-line);
+}
+/* Neutral reference lines ("zero", "current"): light on screen, dark on paper. */
+.ref-neutral line,
+line.ref-neutral {
+  stroke: var(--color-fg);
+}
+/* Axis baselines and tick marks (recharts sets them as SVG attributes, which CSS overrides). */
+.recharts-cartesian-axis-line,
+.recharts-cartesian-axis-tick-line {
+  stroke: var(--color-line-strong);
 }
 .recharts-text {
   fill: var(--color-muted);
@@ -264,6 +280,15 @@
     /* Darker teal: the screen colours are too pale on white. */
     --forecast-line: #0b6e63;
     --forecast-band: #1aa394;
+    /* Accent, status and provenance colours dark enough to read on white. */
+    --color-accent: #0f8a7c;
+    --color-accent-strong: #0b6e63;
+    --color-good: #1a7f37;
+    --color-warn: #8a5a00;
+    --color-bad: #c62828;
+    --color-prov-ai: #6b4fd8;
+    --color-prov-model: #1f5fbf;
+    --color-prov-verified: #1a7f37;
   }
   html,
   body {
@@ -277,6 +302,11 @@
   button,
   details > summary {
     display: none !important;
+  }
+  /* A view switch or choice prints as the option that is selected. */
+  [role="radiogroup"] > button[role="radio"][aria-checked="true"] {
+    display: inline-flex !important;
+    align-items: center;
   }
   main {
     padding-left: 0 !important;
