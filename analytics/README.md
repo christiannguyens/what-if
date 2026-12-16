@@ -175,10 +175,29 @@ Notes on fields:
 * **Classification**: class probabilities from `predict_proba` (not recalibrated).
 * **Forecast**: ETS and ARIMA use statsmodels' model-based prediction intervals; naive and seasonal
   naive use residual-based normal intervals (σ·√h, and σ·√(⌊(h−1)/m⌋+1) for seasonal naive).
-  Model selection makes these intervals too narrow, so they are widened (never narrowed) until
-  they would have covered the validation errors at their nominal rates
-  (`interval_widening`). With no `seasonal_period`, ETS and ARIMA also try the period implied
-  by the data's frequency (e.g. 12 for monthly).
+  Model selection makes these intervals too narrow, so they are calibrated on **rolling
+  origins**: the selected configuration is refitted at up to 8 evenly spaced points in the
+  train + validation data (never the test window), each forecasting as many steps as the
+  validation window, and the intervals are widened (never narrowed) until they would have
+  covered those pooled errors at their nominal rates (`interval_widening`; how it was done is in
+  `interval_calibration`). If fewer than 2 origins fit, the validation window alone is used.
+  With no `seasonal_period`, ETS and ARIMA also try the period implied by the data's
+  frequency (e.g. 12 for monthly).
+  In a simulation of 60 monthly series per type (72 points; 40 for "short"), test-window
+  80% coverage moved as follows, ETS / ARIMA. Before is one validation window; after is rolling origins.
+
+  | Series | Before | After |
+  |---|---|---|
+  | Trend that drifts (local linear trend) | 0.70 / 0.74 | 0.80 / 0.77 |
+  | Trend break late in the series | 0.69 / 0.77 | 0.78 / 0.77 |
+  | Short (40 points, AR noise) | 0.66 / 0.67 | 0.74 / 0.77 |
+  | Random walk with drift | 0.80 / 0.78 | 0.89 / 0.86 |
+  | Heavy-tailed noise (t₃) | 0.78 / 0.84 | 0.83 / 0.84 |
+  | Trend, seasonality, AR(1) noise | 0.81 / 0.79 | 0.89 / 0.84 |
+
+  Under-coverage shrinks but does not vanish when the series changes behaviour; well-behaved
+  series are now somewhat over-covered, the cost of never narrowing. These are simulated
+  series, not a guarantee for real data.
 * Prediction intervals hold **on average** across cases, not for each individual case.
 
 ## Model versioning

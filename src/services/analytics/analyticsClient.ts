@@ -142,6 +142,8 @@ export interface ModelRecord {
   feature_types?: Record<string, string>;
   feature_categories?: Record<string, string[]>;
   interval_widening?: Record<string, number> | null;
+  /** How forecast intervals were calibrated: rolling origins over train + validation, or one validation window. */
+  interval_calibration?: { method: string; origins: number; errors: number; horizon: number } | null;
 }
 
 export interface BaselineComparison {

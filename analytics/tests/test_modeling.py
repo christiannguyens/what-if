@@ -191,3 +191,27 @@ def test_version_numbers_are_not_reused_after_delete(make_dataset):
     registry.delete(v2["id"])
     v3 = _train(**kw)
     assert (v1["version"], v3["version"]) == (1, 3)
+
+
+def test_rolling_origin_widening_uses_many_full_horizon_origins():
+    # A steady climb with a naive forecast: the lag grows with lead time and the
+    # naive intervals are far too narrow, so the intervals must widen.
+    y = 2.0 * np.arange(60) + np.random.default_rng(0).normal(0, 0.5, 60)
+    widen, used, errors = trainer._rolling_origin_widening(y, {"method": "naive"}, horizon=6, first_origin=20)
+    assert used == trainer.ROLLING_ORIGINS
+    assert errors == used * 6
+    assert widen["80"] > 1.0 and widen["95"] > 1.0
+    # Too little history for even one full-horizon origin: no widening, no origins.
+    assert trainer._rolling_origin_widening(y[:10], {"method": "naive"}, horizon=6, first_origin=8) == (
+        {"80": 1.0, "95": 1.0}, 0, 0
+    )
+
+
+def test_forecast_records_how_intervals_were_calibrated(make_dataset):
+    rng = np.random.default_rng(4)
+    ds = make_dataset(_series_frame(100 + np.cumsum(1 + rng.normal(0, 2, 72))))
+    rec = _train(dataset_id=ds, task="forecast", target="value", time_column="month", algorithm="ets")
+    cal = rec["interval_calibration"]
+    assert cal["method"] == "rolling origin" and cal["origins"] >= 2
+    assert cal["errors"] == cal["origins"] * cal["horizon"]
+    assert all(v >= 1.0 for v in rec["interval_widening"].values())

@@ -306,6 +306,8 @@ await step("a classifier's probability becomes a labeled rating", async () => {
 await step("a forecast period becomes a scenario's duration", async () => {
   await importSynthetic(SERIES_CSV, `${DATASET} savings`);
   await train(`${DATASET} savings`, "Forecast", "savings_balance", "month");
+  // The forecast says how its intervals were checked (rolling origins, before the test period).
+  await page.getByText(/Intervals were checked against (forecasts from \d+ earlier starting points|the validation period)/).waitFor();
   await page.getByLabel("Forecast period").selectOption({ index: 2 });
   const period = await page.getByLabel("Forecast period").locator("option:checked").innerText();
   await page.getByRole("button", { name: "Use in a scenario" }).click();

@@ -320,7 +320,7 @@ Items marked `deploy/prep` were fixed by the earlier deployment-preparation bran
 | A9 | Fixed | The UI says "on average". Monte Carlo draws from the model's own percentiles (P2.5, P10, P50, P90 and P97.5, joined by straight lines and kept at 0 or above), not a fitted Normal. Intervals that hold for each case (A9's first half) remain out of scope: they would need conditional conformal methods. |
 | A10 | Fixed | The classification verdict uses log loss. |
 | A11 | Fixed | ETS and ARIMA try the period implied by the data's frequency. |
-| A12 | Partly | Forecast intervals are widened, never narrowed, to cover the validation errors. This uses one validation window, not rolling origins. |
+| A12 | Partly | Intervals are now calibrated on up to 8 rolling origins over train + validation, never narrowed. In simulation, 80% coverage on drifting, broken-trend and short series rose from 0.66–0.77 to 0.74–0.80 (analytics/README.md has the table); well-behaved series now over-cover (0.84–0.89). Model selection still scores a single validation window. |
 | A13 | Fixed | One day/month order per date column. Ambiguous columns are flagged. |
 | A14 | Fixed | Test metrics have 95% intervals. `split_id` marks the models that were scored on the same rows. |
 | A15 | Fixed | Rank-correlation and single-feature leakage checks. |

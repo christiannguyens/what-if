@@ -30,7 +30,7 @@ RECORD_KEYS = (
     "dataset_id", "dataset_name", "data_provenance", "created_at", "split", "metrics",
     "baseline_metrics", "beats_baseline", "warnings", "limitations", "forecast",
     "target_unit", "baseline", "comparison", "metric_ci", "split_id", "duplicate_rows",
-    "feature_types", "feature_categories", "interval_widening",
+    "feature_types", "feature_categories", "interval_widening", "interval_calibration",
 )
 
 

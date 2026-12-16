@@ -243,6 +243,7 @@ class ModelRecord(BaseModel):
     # Known values of each categorical feature (for prediction forms).
     feature_categories: dict[str, list[str]] = Field(default_factory=dict)
     interval_widening: Optional[dict[str, float]] = None
+    interval_calibration: Optional[dict[str, Any]] = None
 
 
 class ModelList(BaseModel):

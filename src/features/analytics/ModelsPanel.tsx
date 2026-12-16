@@ -328,6 +328,7 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
         <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "var(--forecast-band)", opacity: 0.26 + 0.14 * (1 - 0.26) }} aria-hidden />80% interval</li>
         <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "var(--forecast-band)", opacity: 0.14 }} aria-hidden />95% interval</li>
       </ul>
+      {model.interval_calibration && <p className="mt-2 text-xs text-subtle">{calibrationNote(model)}</p>}
       {chosen && (
         <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
           <label className="grid gap-1 text-xs text-muted">
@@ -890,4 +891,16 @@ function EvaluatePanel({ model, datasets }: { model: ModelRecord; datasets: Data
       )}
     </Panel>
   );
+}
+
+/** One sentence on how a forecast's intervals were checked and widened. */
+function calibrationNote(model: ModelRecord): string {
+  const c = model.interval_calibration!;
+  const w = model.interval_widening ?? {};
+  const widened = (w["80"] ?? 1) > 1 || (w["95"] ?? 1) > 1;
+  const basis =
+    c.method === "rolling origin"
+      ? `Intervals were checked against forecasts from ${c.origins} earlier starting points (${c.horizon} periods ahead each, before the test period)`
+      : "Intervals were checked against the validation period";
+  return `${basis}; ${widened ? `they were widened ×${(w["80"] ?? 1).toFixed(2)} (80%) and ×${(w["95"] ?? 1).toFixed(2)} (95%) to cover those errors` : "the model's own widths already covered those errors"}. They are never narrowed.`;
 }

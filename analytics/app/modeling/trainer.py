@@ -635,17 +635,71 @@ def _interval_coverage(y: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, Op
     }
 
 
-def _interval_widening(actual: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, float]:
-    """Factor (>= 1) by which each interval must widen to cover the validation
-    errors at its nominal rate."""
-    out = {"80": 1.0, "95": 1.0}
-    err = np.abs(np.asarray(actual, dtype=float) - fc["mean"])
-    for level, q in (("80", 0.80), ("95", 0.95)):
-        half = (fc[f"upper_{level}"] - fc[f"lower_{level}"]) / 2
+def _scaled_errors(actual: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+    """|error| / interval half-width at each step, per level (1.0 = on the edge)."""
+    err = np.abs(np.asarray(actual, dtype=float) - fc["mean"][: len(actual)])
+    out = {}
+    for level in ("80", "95"):
+        half = (fc[f"upper_{level}"][: len(actual)] - fc[f"lower_{level}"][: len(actual)]) / 2
         ok = np.isfinite(half) & (half > 0) & np.isfinite(err)
-        if ok.sum() >= 3:
-            out[level] = float(max(1.0, np.quantile(err[ok] / half[ok], q)))
+        out[level] = err[ok] / half[ok]
+    return out
+
+
+def _widening_from(scaled: dict[str, np.ndarray]) -> dict[str, float]:
+    """Factor (>= 1) by which each interval must widen so the scaled errors
+    would have been covered at the nominal rate. Never narrows."""
+    out = {"80": 1.0, "95": 1.0}
+    for level, q in (("80", 0.80), ("95", 0.95)):
+        r = scaled[level]
+        if len(r) >= 3:
+            out[level] = float(max(1.0, np.quantile(r, q)))
     return {k: round(v, 4) for k, v in out.items()}
+
+
+def _interval_widening(actual: np.ndarray, fc: dict[str, np.ndarray]) -> dict[str, float]:
+    """Widening from one forecast window (kept for callers that have only one)."""
+    return _widening_from(_scaled_errors(actual, fc))
+
+
+ROLLING_ORIGINS = 8
+
+
+def _rolling_origin_widening(
+    y_fit: np.ndarray, spec: dict[str, Any], horizon: int, first_origin: int, origins: int = ROLLING_ORIGINS
+) -> tuple[dict[str, float], int, int]:
+    """Calibrate interval widths on forecasts from several rolling origins.
+
+    The selected configuration is refitted on ``y_fit[:o]`` for up to
+    ``origins`` evenly spaced origins ``o`` from ``first_origin`` to
+    ``len(y_fit) - horizon`` (train + validation; the test window is never
+    touched), each forecasting ``horizon`` steps ahead. The errors from all origins,
+    scaled by each step's interval half-width, are pooled. One window gives
+    few, correlated errors from the same window used to choose the model, and
+    under-covers; many origins give a steadier, less optimistic estimate.
+
+    Returns (widening, origins used, scaled errors pooled).
+    """
+    n = len(y_fit)
+    # Every origin forecasts the full horizon, so long lead times (where
+    # intervals most often fall short) weigh as much as short ones.
+    last = n - horizon
+    if horizon < 1 or first_origin > last:
+        return {"80": 1.0, "95": 1.0}, 0, 0
+    pts = np.unique(np.linspace(first_origin, last, num=min(origins, last - first_origin + 1)).round().astype(int))
+    pooled: dict[str, list[np.ndarray]] = {"80": [], "95": []}
+    used = 0
+    for o in pts:
+        h = horizon
+        try:
+            fc = forecasting.forecast(y_fit[:o], spec, h)
+        except forecasting.ForecastFitError:
+            continue
+        used += 1
+        for level, r in _scaled_errors(y_fit[o : o + h], fc).items():
+            pooled[level].append(r)
+    scaled = {k: (np.concatenate(v) if v else np.array([])) for k, v in pooled.items()}
+    return _widening_from(scaled), used, int(len(scaled["80"]))
 
 
 def _apply_widening(fc: dict[str, np.ndarray], widen: Optional[dict[str, float]]) -> dict[str, np.ndarray]:
@@ -745,13 +799,30 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
     _, spec, val_metrics, fc_va = best
     val_metrics = {**val_metrics, **_interval_coverage(y_va, fc_va)}
     # Model-based intervals ignore the uncertainty of choosing among candidates
-    # and tend to under-cover. Widen them (never narrow) so the validation
-    # errors would have been covered at the nominal rates.
-    widen = _interval_widening(y_va, fc_va)
+    # and tend to under-cover. Widen them (never narrow) so that forecasts from
+    # several rolling origins over train + validation would have been covered
+    # at the nominal rates. The first origin leaves enough history to fit.
+    season = int(spec.get("period") or (spec.get("seasonal_order") or [0, 0, 0, 0])[3] or 0)
+    min_fit = max(8, 2 * season + 4 if season else 0, n_tr // 2)
+    widen, origins_used, errors_used = _rolling_origin_widening(y_trva, spec, n_va, min(min_fit, n_tr))
+    if origins_used < 2:
+        widen = _interval_widening(y_va, fc_va)
+    calibration = {
+        "method": "rolling origin" if origins_used >= 2 else "validation window",
+        "origins": origins_used if origins_used >= 2 else 1,
+        "errors": errors_used if origins_used >= 2 else int(len(y_va)),
+        "horizon": int(n_va),
+    }
     if widen["80"] > 1.0 or widen["95"] > 1.0:
+        where = (
+            f"forecasts from {calibration['origins']} rolling origins ({calibration['errors']} errors, "
+            f"{n_va} steps ahead each)"
+            if calibration["method"] == "rolling origin"
+            else "the validation period"
+        )
         warnings.append(
             f"Prediction intervals were widened (80%: ×{widen['80']:.2f}, 95%: ×{widen['95']:.2f}) because the "
-            "model's own intervals under-covered the validation period."
+            f"model's own intervals under-covered {where}."
         )
 
     # ---- test once: refit the selected configuration on train+validation
@@ -829,6 +900,7 @@ def _train_forecast(ds: dataset_registry.LoadedDataset, req: TrainRequest) -> tu
         "metric_ci": {"test": metric_ci},
         "split_id": _split_id(ds.meta["sha256"], np.arange(n_tr + n_va, n)),
         "interval_widening": widen,
+        "interval_calibration": calibration,
         "warnings": warnings,
         "limitations": limitations,
         "forecast": {"horizon": req.horizon, "points": _points(times, fc_full)},
