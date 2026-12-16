@@ -112,7 +112,7 @@ Read [Privacy and security](#privacy-and-security-read-before-sharing) before gi
 5. Note your production URL, for example `https://what-if-<something>.vercel.app`. You can rename the project under **Settings → General** to get a nicer `<project>.vercel.app` address.
 
 **What Vercel deploys:**
-- **`dist/`** is the static app. All page routes (`/app`, `/app/sim/<id>`, …) fall back to `index.html`, so deep links and reloads work.
+- **`dist/`** is the static app. All page routes (`/app`, `/app/sim/<id>`, …) fall back to `index.html`, so deep links and reloads work. A missing file under `/assets/` returns 404 rather than the page, so a tab left open across a deploy shows "Update available" and nothing wrong gets cached under the assets' one-year cache header.
 - **`api/generate-scenarios.js`** is the AI function. Its maximum duration is 300 s, set in `vercel.json`. It is a committed bundle generated from `server/` by `npm run build:api`. CI fails if the bundle is out of date. If you change anything in `server/` or in `supabase/functions/_shared/`, run `npm run build:api` and commit the result.
 
 Vercel reads environment variables when it builds. After you add or change one, **redeploy**: **Deployments → … → Redeploy**.
