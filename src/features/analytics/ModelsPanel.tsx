@@ -270,7 +270,10 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
   );
 }
 
-/** Forecast chart colours: a bright line over darker bands of the same hue. */
+/**
+ * Forecast chart colours (screen). index.css overrides them through
+ * `.forecast-chart` with theme variables, so printing uses the print palette.
+ */
 const FORECAST = { line: "#3fd6c3", band: "#2cc2b0", ring: "#10161d" } as const;
 
 function ForecastPanel({ model }: { model: ModelRecord }) {
@@ -291,7 +294,7 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
   const yAxis = forecastAxis(points);
   return (
     <Panel title="Forecast" description={`Next ${model.forecast?.horizon} periods with 80% and 95% prediction intervals. Intervals assume the future resembles the past.`}>
-      <div className="h-72 w-full">
+      <div className="forecast-chart h-72 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="#1e2a36" />
@@ -300,8 +303,8 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
             <Area dataKey="band95" stroke="none" fill={FORECAST.band} fillOpacity={0.14} activeDot={false} isAnimationActive={false} />
             <Area dataKey="band80" stroke="none" fill={FORECAST.band} fillOpacity={0.26} activeDot={false} isAnimationActive={false} />
             {/* A surface-coloured ring under the line separates it from the bands. */}
-            <Line dataKey="mean" stroke={FORECAST.ring} strokeWidth={5} dot={false} activeDot={false} isAnimationActive={false} legendType="none" tooltipType="none" />
-            <Line dataKey="mean" stroke={FORECAST.line} strokeWidth={2} dot={false} activeDot={{ r: 5, fill: FORECAST.line, stroke: FORECAST.ring, strokeWidth: 2 }} isAnimationActive={false} />
+            <Line className="forecast-ring" dataKey="mean" stroke={FORECAST.ring} strokeWidth={5} dot={false} activeDot={false} isAnimationActive={false} legendType="none" tooltipType="none" />
+            <Line className="forecast-line" dataKey="mean" stroke={FORECAST.line} strokeWidth={2} dot={false} activeDot={{ r: 5, fill: FORECAST.line, stroke: FORECAST.ring, strokeWidth: 2 }} isAnimationActive={false} />
             <Tooltip
               content={({ active, payload, label }) => {
                 const p = payload?.[0]?.payload as (typeof data)[number] | undefined;
@@ -322,9 +325,9 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
         </ResponsiveContainer>
       </div>
       <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted" aria-label="Chart key">
-        <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full" style={{ background: FORECAST.line }} aria-hidden />Forecast</li>
-        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: FORECAST.band, opacity: 0.26 + 0.14 * (1 - 0.26) }} aria-hidden />80% interval</li>
-        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: FORECAST.band, opacity: 0.14 }} aria-hidden />95% interval</li>
+        <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded-full" style={{ background: "var(--forecast-line)" }} aria-hidden />Forecast</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "var(--forecast-band)", opacity: 0.26 + 0.14 * (1 - 0.26) }} aria-hidden />80% interval</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-4 rounded-sm" style={{ background: "var(--forecast-band)", opacity: 0.14 }} aria-hidden />95% interval</li>
       </ul>
       {chosen && (
         <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">

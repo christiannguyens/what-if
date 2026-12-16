@@ -177,13 +177,36 @@
   }
 }
 
-/* Recharts polish */
+/* Recharts polish. Theme variables, so charts follow the print palette. */
 .recharts-cartesian-grid line {
-  stroke: #1e2a36;
+  stroke: var(--color-line);
 }
 .recharts-text {
-  fill: #93a1af;
+  fill: var(--color-muted);
   font-size: 11px;
+}
+
+/*
+ * Forecast chart: a bright line over two bands of the same hue, with a
+ * surface-coloured ring under the line so it separates from the bands.
+ * CSS overrides the SVG attributes, so the print palette applies too.
+ */
+:root {
+  --forecast-line: #3fd6c3;
+  --forecast-band: #2cc2b0;
+}
+.forecast-chart .forecast-ring .recharts-line-curve {
+  stroke: var(--color-surface);
+}
+.forecast-chart .forecast-line .recharts-line-curve {
+  stroke: var(--forecast-line);
+}
+.forecast-chart .recharts-active-dot circle {
+  fill: var(--forecast-line);
+  stroke: var(--color-surface);
+}
+.forecast-chart .recharts-area-area {
+  fill: var(--forecast-band);
 }
 .recharts-surface:focus,
 .recharts-wrapper:focus,
@@ -238,6 +261,9 @@
     --color-fg: #111820;
     --color-muted: #3d4954;
     --color-subtle: #5d6975;
+    /* Darker teal: the screen colours are too pale on white. */
+    --forecast-line: #0b6e63;
+    --forecast-band: #1aa394;
   }
   html,
   body {

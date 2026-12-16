@@ -9,7 +9,7 @@ import { scenarioLetter } from "../../engine/defaults";
 export const SCENARIO_COLORS = ["#26ae9e", "#6e8bff", "#d4843f"] as const;
 export const scenarioColor = (slot: number) => SCENARIO_COLORS[slot % SCENARIO_COLORS.length];
 
-export const AXIS = { stroke: "#2a3846", tick: { fill: "#93a1af", fontSize: 11 } } as const;
+export const AXIS = { stroke: "#2a3846", tick: { fill: "var(--color-muted)", fontSize: 11 } } as const;
 export const GRID = "#1e2a36";
 
 export function ScenarioDot({ slot, className }: { slot: number; className?: string }) {
