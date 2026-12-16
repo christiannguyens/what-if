@@ -311,31 +311,44 @@ const BLOCKING_FINISH_REASONS = /* @__PURE__ */ new Set([
 	"SPII",
 	"IMAGE_SAFETY"
 ]);
-async function generateWithGemini(client, model, body) {
+/** "Busy, try again" statuses. Retried once; never 429 (that would spend quota). */
+const RETRYABLE_STATUSES = /* @__PURE__ */ new Set([500, 503]);
+/** Only retry a quick failure, so a retry cannot push the function past its time limit. */
+const RETRY_IF_FAILED_WITHIN_MS = 3e4;
+async function generateWithGemini(client, model, body, opts = {}) {
 	const parsedRequest = GenerationRequestSchema.safeParse(body);
 	if (!parsedRequest.success) return fail$1("invalid_request", "The request did not match the expected shape.");
 	const req = parsedRequest.data;
-	let response;
-	try {
-		response = await client.models.generateContent({
-			model,
-			contents: [{
-				role: "user",
-				parts: [{ text: buildUserPrompt(req) }]
-			}],
-			config: {
-				systemInstruction: SYSTEM_PROMPT,
-				responseMimeType: "application/json",
-				responseJsonSchema: responseJsonSchema(),
-				maxOutputTokens: MAX_OUTPUT_TOKENS[req.mode],
-				httpOptions: {
-					timeout: REQUEST_TIMEOUT_MS,
-					retryOptions: { attempts: 1 }
-				}
+	const params = {
+		model,
+		contents: [{
+			role: "user",
+			parts: [{ text: buildUserPrompt(req) }]
+		}],
+		config: {
+			systemInstruction: SYSTEM_PROMPT,
+			responseMimeType: "application/json",
+			responseJsonSchema: responseJsonSchema(),
+			maxOutputTokens: MAX_OUTPUT_TOKENS[req.mode],
+			httpOptions: {
+				timeout: REQUEST_TIMEOUT_MS,
+				retryOptions: { attempts: 1 }
 			}
-		});
+		}
+	};
+	const now = opts.now ?? Date.now;
+	let response;
+	const started = now();
+	try {
+		response = await client.models.generateContent(params);
 	} catch (error) {
-		return mapError(error, model);
+		if (!(error instanceof ApiError && RETRYABLE_STATUSES.has(error.status) && now() - started < RETRY_IF_FAILED_WITHIN_MS)) return mapError(error, model);
+		await new Promise((resolve) => setTimeout(resolve, opts.retryDelayMs ?? 2e3));
+		try {
+			response = await client.models.generateContent(params);
+		} catch (retryError) {
+			return mapError(retryError, model);
+		}
 	}
 	if (response.promptFeedback?.blockReason) return fail$1("refusal", "Gemini declined to process this decision (the prompt was blocked by its safety filters).");
 	const finish = (response.candidates?.[0])?.finishReason ?? "";
@@ -365,6 +378,7 @@ function mapError(error, model) {
 		if (error.status === 401 || error.status === 403) return fail$1("not_configured", "The Gemini API key on the server was rejected.");
 		if (error.status === 404) return fail$1("not_configured", `The Gemini model "${model}" was not found. Check GEMINI_MODEL.`);
 		if (error.status === 400) return fail$1("upstream_error", "Gemini rejected the request (400).");
+		if (error.status === 503 || error.status === 500) return fail$1("upstream_error", `Gemini is busy (${error.status}), even after a retry. Try again in a minute.`);
 		return fail$1("upstream_error", `Gemini returned an error (${error.status}).`);
 	}
 	if (error instanceof Error && /abort|timeout|timed out/i.test(`${error.name} ${error.message}`)) return fail$1("upstream_error", "Gemini took too long to respond.");

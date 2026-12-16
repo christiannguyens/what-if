@@ -90,6 +90,47 @@ describe("generateWithGemini", () => {
   });
 });
 
+describe("generateWithGemini retries", () => {
+  const ok = () => fakeResponse({ text: JSON.stringify(result(1)), candidates: [{ finishReason: "STOP" as never }] });
+  const err = (status: number) => new ApiError({ message: "x", status });
+
+  it("retries a quick 503 once and returns the second answer", async () => {
+    let calls = 0;
+    const c = client(async () => {
+      calls += 1;
+      if (calls === 1) throw err(503);
+      return ok();
+    });
+    const out = await generateWithGemini(c, "m", request("single"), { retryDelayMs: 0 });
+    expect(out.ok).toBe(true);
+    expect(c.models.generateContent).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after one retry with a clear message", async () => {
+    const c = client(async () => {
+      throw err(503);
+    });
+    const out = await generateWithGemini(c, "m", request("single"), { retryDelayMs: 0 });
+    expect(c.models.generateContent).toHaveBeenCalledTimes(2);
+    expect(out).toMatchObject({ ok: false, error: { code: "upstream_error", message: expect.stringMatching(/busy \(503\), even after a retry/) } });
+  });
+
+  it("never retries a rate limit, and does not retry a slow failure", async () => {
+    const limited = client(async () => {
+      throw err(429);
+    });
+    expect(await generateWithGemini(limited, "m", request("single"), { retryDelayMs: 0 })).toMatchObject({ ok: false, error: { code: "rate_limited" } });
+    expect(limited.models.generateContent).toHaveBeenCalledTimes(1);
+    let t = 0;
+    const slow = client(async () => {
+      t += 60_000;
+      throw err(503);
+    });
+    await generateWithGemini(slow, "m", request("single"), { retryDelayMs: 0, now: () => t });
+    expect(slow.models.generateContent).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Gemini health check", () => {
   it("reports available when the model is reachable, and caches the result", async () => {
     let t = 0;

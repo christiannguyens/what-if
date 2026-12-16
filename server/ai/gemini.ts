@@ -88,10 +88,16 @@ const BLOCKING_FINISH_REASONS = new Set([
   "IMAGE_SAFETY",
 ]);
 
+/** "Busy, try again" statuses. Retried once; never 429 (that would spend quota). */
+const RETRYABLE_STATUSES = new Set([500, 503]);
+/** Only retry a quick failure, so a retry cannot push the function past its time limit. */
+const RETRY_IF_FAILED_WITHIN_MS = 30_000;
+
 export async function generateWithGemini(
   client: GeminiClient,
   model: string,
   body: unknown,
+  opts: { retryDelayMs?: number; now?: () => number } = {},
 ): Promise<GenerationEnvelope> {
   const parsedRequest = GenerationRequestSchema.safeParse(body);
   if (!parsedRequest.success) {
@@ -99,23 +105,36 @@ export async function generateWithGemini(
   }
   const req = parsedRequest.data;
 
+  const params = {
+    model,
+    contents: [{ role: "user", parts: [{ text: buildUserPrompt(req) }] }],
+    config: {
+      systemInstruction: SYSTEM_PROMPT,
+      responseMimeType: "application/json",
+      responseJsonSchema: responseJsonSchema(),
+      maxOutputTokens: MAX_OUTPUT_TOKENS[req.mode],
+      // The SDK's own retries are off: the browser falls back to the
+      // template engine, and blind retries would burn free-tier quota.
+      httpOptions: { timeout: REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
+    },
+  };
+  const now = opts.now ?? Date.now;
   let response: GenerateContentResponse;
+  const started = now();
   try {
-    response = await client.models.generateContent({
-      model,
-      contents: [{ role: "user", parts: [{ text: buildUserPrompt(req) }] }],
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        responseMimeType: "application/json",
-        responseJsonSchema: responseJsonSchema(),
-        maxOutputTokens: MAX_OUTPUT_TOKENS[req.mode],
-        // One attempt: the browser falls back to the template engine on
-        // failure, and retries would only burn free-tier quota.
-        httpOptions: { timeout: REQUEST_TIMEOUT_MS, retryOptions: { attempts: 1 } },
-      },
-    });
+    response = await client.models.generateContent(params);
   } catch (error) {
-    return mapError(error, model);
+    // A quick 500/503 means Gemini was briefly overloaded and did no work:
+    // wait a moment and try once more.
+    if (!(error instanceof ApiError && RETRYABLE_STATUSES.has(error.status) && now() - started < RETRY_IF_FAILED_WITHIN_MS)) {
+      return mapError(error, model);
+    }
+    await new Promise((resolve) => setTimeout(resolve, opts.retryDelayMs ?? 2_000));
+    try {
+      response = await client.models.generateContent(params);
+    } catch (retryError) {
+      return mapError(retryError, model);
+    }
   }
 
   if (response.promptFeedback?.blockReason) {
@@ -165,6 +184,9 @@ function mapError(error: unknown, model: string): GenerationEnvelope {
     }
     if (error.status === 400) {
       return fail("upstream_error", "Gemini rejected the request (400).");
+    }
+    if (error.status === 503 || error.status === 500) {
+      return fail("upstream_error", `Gemini is busy (${error.status}), even after a retry. Try again in a minute.`);
     }
     return fail("upstream_error", `Gemini returned an error (${error.status}).`);
   }
