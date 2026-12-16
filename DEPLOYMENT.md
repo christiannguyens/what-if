@@ -9,7 +9,7 @@ This guide puts WHAT IF? on the public internet so you can share it with friends
 | Predictive analytics (FastAPI) | **Render** (free web service) | Optional | Dataset import and model training. Everything else works without it. |
 | Accounts and cloud sync | Supabase | Not now | Can be added later (see [Adding Supabase later](#adding-supabase-later)). |
 
-Nothing in this repository has been deployed. All of the configuration below was tested locally; see [What has and hasn't been verified](#what-has-and-hasnt-been-verified).
+**Current deployment (2026-12-15):** the web app and the AI function are live on Vercel as project `what-if-sim`, at <https://what-if-sim-beryl.vercel.app>. It was deployed from the `audit/fixes` branch with the Vercel CLI (`npx vercel deploy --prod`), not from GitHub, because the repository has no remote. `.vercelignore` keeps `analytics/`, `e2e/` and local files out of the upload. The analytics service (Render) and Supabase are **not** deployed, so model training shows "not set up" and simulations are saved in each visitor's browser. See [What has and hasn't been verified](#what-has-and-hasnt-been-verified).
 
 ---
 
