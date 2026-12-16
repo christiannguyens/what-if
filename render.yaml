@@ -13,15 +13,15 @@ services:
     healthCheckPath: /health
     autoDeployTrigger: commit
     envVars:
+      # The version requirements.lock was tested with.
       - key: PYTHON_VERSION
-        value: 3.14.10
-      # Your Vercel production URL, e.g. https://what-if.vercel.app (no trailing slash).
-      # Set it in the Render dashboard; sync: false keeps it out of this file.
+        value: 3.14.7
+      # The Vercel production URLs allowed to call this service (comma-separated,
+      # no trailing slash). Public addresses, so they live here, not in a secret.
       - key: ANALYTICS_CORS_ORIGINS
-        sync: false
-      # Optional: allow Vercel preview deployments too (regex, full match).
-      - key: ANALYTICS_CORS_ORIGIN_REGEX
-        sync: false
+        value: https://what-if-sim-beryl.vercel.app,https://what-if-sim-christian-nguyens.vercel.app
+      # To let Vercel preview deployments use analytics too, add
+      # ANALYTICS_CORS_ORIGIN_REGEX in the Render dashboard (see DEPLOYMENT.md).
       # A public deployment does not need the localhost development origins.
       - key: ANALYTICS_CORS_INCLUDE_LOCALHOST
         value: "false"

@@ -123,19 +123,19 @@ Vercel reads environment variables when it builds. After you add or change one, 
 
 Skip this step if you don't need dataset import and model training. The app's **Predictive analytics** page then says "isn't set up here", and everything else works.
 
-1. In Render, choose **New → Blueprint**. Connect your GitHub repository and pick the branch: `deploy/prep`, or `main` after you merge. Render reads `render.yaml` from the repository root. It describes one service:
+1. In Render, choose **New → Blueprint**. Connect your GitHub repository and pick the branch `audit/fixes` (the one Vercel deploys). Render reads `render.yaml` from the repository root. It describes one service:
 
    | Setting | Value |
    |---|---|
    | Name | `what-if-analytics` |
    | Plan | `free` |
    | Root directory | `analytics` |
-   | Build | `pip install -r requirements.txt` |
+   | Build | `pip install -r requirements.lock` (the exact tested versions) |
    | Start | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
    | Health check | `/health` |
-   | Python | `3.14.10` |
+   | Python | `3.14.7` |
 
-2. Render asks for the values that are marked `sync: false` in the file:
+2. In this repository `render.yaml` already sets `ANALYTICS_CORS_ORIGINS` to the live Vercel URLs, so Render asks for nothing. If you deploy your own copy, change it to your Vercel URL. The variables are:
 
    | Name | Value |
    |---|---|

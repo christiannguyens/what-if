@@ -85,6 +85,12 @@ export default function AnalyticsPage() {
         Synthetic datasets are generated for development and are always labeled. Metrics on synthetic data describe fit to generated data, <strong className="text-fg">not real-world accuracy</strong>. Every model is compared with a naive baseline on a held-out test set that is used only once. Real-world predictive value requires real historical data and evaluation against observed outcomes.
       </Callout>
 
+      {state === "online" && !isLocal && (
+        <Callout tone="warn" className="mt-3" title="Everyone using this site shares this analytics server">
+          There are no accounts here: any dataset you upload and any model you train can be seen, used and deleted by anyone else who opens this site. <strong className="text-fg">Upload only data you are happy to make public</strong>, or use the synthetic sample datasets. Simulations themselves stay in your own browser.
+        </Callout>
+      )}
+
       {state === "online" && health?.storage === "ephemeral" && (
         <Callout tone="warn" className="mt-3" title="Uploads on this server are temporary">
           This analytics server runs on a free hosting plan that deletes uploaded datasets and trained models when it restarts or sleeps after about 15 minutes without use. The synthetic sample datasets are recreated automatically. Values you already applied to a scenario are saved with the simulation and are not affected.
