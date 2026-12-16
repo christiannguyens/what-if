@@ -336,7 +336,7 @@ Items marked `deploy/prep` were fixed by the earlier deployment-preparation bran
 | T1 | Fixed (`deploy/prep`) | Production builds call a Vercel Function, with Gemini or Claude, and fall back to the template. The Edge Function compile is covered under T12. |
 | T2 | Fixed (`deploy/prep`) | SPA fallback, PWA manifest, Render config. No localhost default in production. |
 | T3 | Partly | The code is fixed (T6, T11) and redirect setup is documented in DEPLOYMENT.md. It has still **not been run against a real Supabase project**. |
-| T4 | Partly | Added:<ul><li>storage and schema tests;</li><li>Supabase repository tests against a fake with row-level security;</li><li>Claude generator tests with a mocked client;</li><li>two-tab and failed-save end-to-end tests;</li><li>end-to-end tests against `vite preview`.</li></ul>Still missing:<ul><li>`AuthProvider` tests, which need a DOM test environment that isn't installed;</li><li>RLS tests against a real Postgres.</li></ul> |
+| T4 | Fixed | Added:<ul><li>storage and schema tests;</li><li>Supabase repository tests against a fake with row-level security;</li><li>Claude generator tests with a mocked client;</li><li>two-tab and failed-save end-to-end tests;</li><li>end-to-end tests against `vite preview`;</li><li>`AuthProvider` tests in a DOM environment (happy-dom, Supabase mocked);</li><li>row-level security tests that run the real migrations on Postgres (PGlite, in-process), with Supabase's `auth.uid()` and roles stubbed. Disabling RLS makes 5 of the 7 fail.</li></ul>A hosted Supabase project is still untested (T3). |
 | T5 | Fixed | Revision checks with a conflict banner. Live sync between tabs. Deletions are respected. |
 | T6 | Fixed | The repository is keyed on the user id. |
 | T7 | Fixed | The health check makes one cached, free `models.retrieve` call. |
@@ -344,7 +344,7 @@ Items marked `deploy/prep` were fixed by the earlier deployment-preparation bran
 | T9 | Fixed | Generation can be aborted. Tabs are locked while it runs. Updates to unknown ids are ignored. |
 | T10 | Fixed | Save status is tracked per simulation, with a persistent banner and a `beforeunload` warning. |
 | T11 | Fixed | Saves are serialized per simulation, with a revision column (migration 0002). Saves flush on `visibilitychange` and `pagehide`. |
-| T12 | Partly | CI runs `deno check` on the Edge Function and compares SDK pins. **Deno isn't installed locally, so the CI job hasn't run yet.** |
+| T12 | Fixed | CI runs `deno check` on the Edge Function and compares SDK pins. `npm run check:deno` runs the same check locally through npx (Deno 2.9.9: passes). The CI job itself has not run, because the repository has no remote. |
 | T13 | Fixed | `requirements.lock`. Loading a model warns if it was saved with other library versions. |
 | T14 | Fixed | One training job at a time, a time budget, bounded forests, and size and storage quotas. |
 | T15 | Fixed | All four edge cases. |
