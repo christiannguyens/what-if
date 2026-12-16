@@ -115,8 +115,9 @@ The browser tests:
   - add an assumption and regenerate;
   - change weights, run Monte Carlo and sensitivity;
   - duplicate and delete;
-  - import a CSV, train a model, predict, link the prediction to a scenario, and evaluate the model.
-  It uses only the template engine and cleans up the dataset it uploads.
+  - import a CSV, train a model, predict, link the prediction to a scenario, and evaluate the model;
+  - train a classifier and use its probability as a rating, and train a forecast and use one period as a duration.
+  It uses only the template engine and cleans up the datasets it uploads.
 - `e2e/failures.mjs` checks three failures: the analytics service offline, the AI endpoint returning errors, and corrupt local storage.
 - `e2e/production.mjs` runs against a production build with no backend: PWA manifest and icons, creating and reloading a simulation on an iPhone-sized touch viewport (16 px fields, no overflow), and the analytics "waking up" and temporary-storage states.
 
@@ -165,7 +166,9 @@ score = Σ share_c × rating_c × 10        (0–100)
 - **Honest evaluation.** Settings are chosen on a validation set. The test set is scored once and compared with a naive baseline.
 - **Prediction intervals.** 80% and 95% intervals use split-conformal residuals.
 - **Versioning.** Each training run of the same name creates a new version.
-- **Linking to scenarios.** A regression prediction can set a scenario's cost or duration. In Monte Carlo it becomes Normal(prediction, σ derived from the 80% interval), labeled with the model name, version and data provenance.
+- **Linking to decisions.** Every value a model sets is labeled with the model's name, version, verdict and data provenance. Each scenario's page links to the models page.
+  - A **regression prediction**, or **one period of a forecast**, can set a scenario's cost or duration. The range shows the model's 95% interval (or its 80% interval). In Monte Carlo the value becomes Normal(value, σ), truncated at 0, with σ taken from whichever interval implies more spread. The unit must match or be confirmed.
+  - A **classification** can set one scenario's rating on one criterion, from the probability of a class you choose: 10 × p when that class is a good outcome, 10 × (1 − p) when it is a bad one. Confidence is low, or medium if the model beat its baseline on real data. It is never high, because the probabilities have no interval and may be miscalibrated. Cost and duration criteria can't be set this way, because they are calculated from the estimates.
 
 ## Data integrity
 

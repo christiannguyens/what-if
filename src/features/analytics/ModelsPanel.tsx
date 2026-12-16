@@ -11,7 +11,8 @@ import { useToast } from "../../components/ui/Toast";
 import { AXIS, ChartTooltip } from "../../components/charts/common";
 import { ProvenanceTag } from "./DatasetsPanel";
 import { useSimulations } from "../../state/SimulationsProvider";
-import { analysisSettings, costKey, timeKey } from "../../engine/montecarlo/variables";
+import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableCriteria, probabilityToRating } from "../../engine/modelLink";
+import type { Level } from "../../types/domain";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 
@@ -76,8 +77,12 @@ function MetricsTable({ metrics, baseline, title, ci }: { metrics: MetricDict; b
 
 const VERDICT_TEXT: Record<BaselineComparison["verdict"], string> = { better: "Better than baseline", inconclusive: "Not distinguishable from baseline", worse: "Worse than baseline" };
 
+function verdictOf(model: ModelRecord) {
+  return model.comparison?.verdict ?? (model.beats_baseline ? "better" : "inconclusive");
+}
+
 function VerdictBadge({ model }: { model: ModelRecord }) {
-  const v = model.comparison?.verdict ?? (model.beats_baseline ? "better" : "inconclusive");
+  const v = verdictOf(model);
   return (
     <Badge tone={v === "better" ? "good" : "warn"}>
       {v === "better" ? <CheckCircle2 className="size-3" /> : <XCircle className="size-3" />}
@@ -245,6 +250,12 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
           {model.task !== "forecast" && model.features.length > 0 && (
             <p className="text-xs text-subtle">Features: <span className="num text-muted">{model.features.join(", ")}</span>{model.target_unit && <> · target unit <span className="num text-muted">{model.target_unit}</span></>}</p>
           )}
+          <p className="text-xs text-muted">
+            <span className="font-medium text-fg">Use in a decision: </span>
+            {model.task === "regression" && <>predict a case below, then choose <em>Use in a scenario</em> to set a scenario's cost or duration.</>}
+            {model.task === "classification" && <>predict a case below, then choose <em>Use as a rating</em> to turn a class probability into a scenario's rating on one criterion.</>}
+            {model.task === "forecast" && <>pick a period under the forecast, then choose <em>Use in a scenario</em> to set a scenario's cost or duration.</>}
+          </p>
           {model.task === "regression" && (
             <p className="text-xs text-subtle">Prediction intervals cover the true value at their stated rate <em>on average</em> across cases similar to the validation data, not for every individual case.</p>
           )}
@@ -259,7 +270,13 @@ function ModelDetail({ model, datasets }: { model: ModelRecord; datasets: Datase
 }
 
 function ForecastPanel({ model }: { model: ModelRecord }) {
-  const data = (model.forecast?.points ?? []).map((p) => ({
+  const points = model.forecast?.points ?? [];
+  // Periods that can be linked: a value and at least the 80% interval.
+  const linkable = points.flatMap((p, i) => (p.mean != null && p.lower_80 != null && p.upper_80 != null ? [{ ...p, step: i + 1 }] : []));
+  const [pick, setPick] = useState(0);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const chosen = linkable[Math.min(pick, linkable.length - 1)];
+  const data = points.map((p) => ({
     time: p.time,
     mean: p.mean,
     band95: p.lower_95 != null && p.upper_95 != null ? [p.lower_95, p.upper_95] : null,
@@ -295,6 +312,35 @@ function ForecastPanel({ model }: { model: ModelRecord }) {
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      {chosen && (
+        <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+          <label className="grid gap-1 text-xs text-muted">
+            Period
+            <Select value={String(Math.min(pick, linkable.length - 1))} onChange={(e) => setPick(Number(e.target.value))} aria-label="Forecast period" className="w-48">
+              {linkable.map((p, i) => <option key={p.time} value={i}>{p.time}</option>)}
+            </Select>
+          </label>
+          <p className="num pb-2 text-xs text-muted">
+            {fmtMetric(chosen.mean)} · 80% {fmtMetric(chosen.lower_80)} – {fmtMetric(chosen.upper_80)}
+            {chosen.lower_95 != null && chosen.upper_95 != null && <> · 95% {fmtMetric(chosen.lower_95)} – {fmtMetric(chosen.upper_95)}</>}
+          </p>
+          <Button size="sm" icon={<ArrowRightLeft className="size-3.5" />} onClick={() => setLinkOpen(true)}>
+            Use in a scenario
+          </Button>
+          <LinkToScenarioDialog
+            open={linkOpen}
+            onClose={() => setLinkOpen(false)}
+            model={model}
+            origin={{ kind: "forecast", period: chosen.time, step: chosen.step }}
+            value={chosen.mean!}
+            lower80={chosen.lower_80!}
+            upper80={chosen.upper_80!}
+            lower95={chosen.lower_95}
+            upper95={chosen.upper_95}
+            warnings={[]}
+          />
+        </div>
+      )}
     </Panel>
   );
 }
@@ -305,6 +351,7 @@ function PredictPanel({ model }: { model: ModelRecord }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [ratingOpen, setRatingOpen] = useState(false);
 
   const run = async () => {
     setBusy(true);
@@ -415,6 +462,11 @@ function PredictPanel({ model }: { model: ModelRecord }) {
                   Use in a scenario
                 </Button>
               )}
+              {model.task === "classification" && p.probabilities && Object.keys(p.probabilities).length > 0 && (
+                <Button size="sm" icon={<ArrowRightLeft className="size-3.5" />} onClick={() => setRatingOpen(true)}>
+                  Use as a rating
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -422,11 +474,12 @@ function PredictPanel({ model }: { model: ModelRecord }) {
       {p && typeof p.value === "number" && p.lower_80 != null && p.upper_80 != null && (
         <LinkToScenarioDialog open={linkOpen} onClose={() => setLinkOpen(false)} model={model} value={p.value} lower80={p.lower_80} upper80={p.upper_80} lower95={p.lower_95} upper95={p.upper_95} warnings={result?.warnings ?? []} />
       )}
+      {p?.probabilities && Object.keys(p.probabilities).length > 0 && (
+        <LinkRatingDialog key={JSON.stringify(p.probabilities)} open={ratingOpen} onClose={() => setRatingOpen(false)} model={model} probabilities={p.probabilities} warnings={result?.warnings ?? []} />
+      )}
     </Panel>
   );
 }
-
-const round2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Months per unit, for converting a duration model's output into scenario months. */
 const MONTHS_PER: Record<"days" | "weeks" | "months" | "years", number> = { days: 12 / 365.25, weeks: 12 / 52.1775, months: 1, years: 12 };
@@ -440,18 +493,22 @@ function unitHint(model: ModelRecord): { currency: string | null; time: TimeUnit
   return { currency: time ? null : /^[A-Za-z]{3}$/.test(u) ? u.toUpperCase() : null, time };
 }
 
+/** What is being linked: a regression prediction for one case, or one period of a forecast. */
+type EstimateOrigin = { kind: "prediction" } | { kind: "forecast"; period: string; step: number };
+
 /**
- * Push a regression prediction into a scenario's cost or duration, labeled
- * with provenance. The model's distribution is stored as a Monte Carlo
- * override (unrounded). The scenario's range shows the model's 95% interval
- * when there is one (else the 80% interval), so that if the override is
- * reset, the triangular default over that range is not narrower than the
- * model's uncertainty. The previous range is kept in the basis note.
+ * Push a regression prediction or a forecast into a scenario's cost or
+ * duration, labeled with provenance. The model's distribution is stored as a
+ * Monte Carlo override (unrounded). The scenario's range shows the model's
+ * 95% interval when there is one (else the 80% interval), so that if the
+ * override is reset, the triangular default over that range is not narrower
+ * than the model's uncertainty. The previous range is kept in the basis note.
  */
 function LinkToScenarioDialog({
   open,
   onClose,
   model,
+  origin = { kind: "prediction" },
   value,
   lower80,
   upper80,
@@ -462,6 +519,7 @@ function LinkToScenarioDialog({
   open: boolean;
   onClose: () => void;
   model: ModelRecord;
+  origin?: EstimateOrigin;
   value: number;
   lower80: number;
   upper80: number;
@@ -496,39 +554,33 @@ function LinkToScenarioDialog({
   const sd95 = lower95 != null && upper95 != null ? (upper95 - lower95) / (2 * NORMAL_Z95) : 0;
   const sd = Math.max(1e-9, Math.max(sd80, sd95) * factor);
   const unitLabel = field === "time" ? (timeUnit === "months" ? "months" : `${timeUnit} → months`) : currency;
-  const note = `${model.name} v${model.version} · ${wide ? "95%" : "80%"} interval · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
+  const what = origin.kind === "forecast" ? `forecast for ${origin.period}` : "prediction";
+  const What = what.charAt(0).toUpperCase() + what.slice(1);
+  const forecastNote = origin.kind === "forecast" ? ` · ${origin.step} period${origin.step === 1 ? "" : "s"} ahead, assumes the future resembles the past` : "";
+  const note = `${model.name} v${model.version} · ${wide ? "95%" : "80%"} interval${forecastNote} · ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}${field === "time" && timeUnit !== "months" ? ` · converted from ${timeUnit}` : ""}`;
   const counted = sim?.input.criteria.some((c) => c.kind === field) ?? false;
 
   const apply = () => {
     if (!sim || !scenario || !unitOk) return;
-    update(sim.id, (s) => {
-      const settings = analysisSettings(s);
-      const key = field === "cost" ? costKey(scenario.id) : timeKey(scenario.id);
-      const prev = field === "cost" ? scenario.cost : scenario.time;
-      const prevText = prev.low != null && prev.high != null && prev.source !== "model" ? ` Previous estimate: ${prev.low}–${prev.high}${field === "cost" ? ` ${currency}` : " months"} (${prev.source}).` : "";
-      const caveats = warnings.length ? ` Prediction warnings: ${warnings.join(" ")}` : "";
-      const basis = `Model prediction ${fmtMetric(mean)}${field === "cost" ? ` ${currency}` : " months"} (${note}).${prevText}${caveats}`;
-      return {
-        ...s,
-        scenarios: s.scenarios.map((sc) =>
-          sc.id !== scenario.id
-            ? sc
-            : field === "cost"
-              ? { ...sc, userEdited: true, cost: { ...sc.cost, low: round2(lo), high: round2(hi), basis, source: "model" } }
-              : { ...sc, userEdited: true, time: { ...sc.time, low: round2(lo), high: round2(hi), basis, source: "model" } },
-        ),
-        analysis: {
-          ...settings,
-          overrides: {
-            ...settings.overrides,
-            [key]: { distribution: { kind: "normal", mean, sd, min: 0, max: null }, source: "model", note: warnings.length ? `${note} · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : note },
-          },
-        },
-      };
-    });
+    const prev = field === "cost" ? scenario.cost : scenario.time;
+    const prevText = prev.low != null && prev.high != null && prev.source !== "model" ? ` Previous estimate: ${prev.low}–${prev.high}${field === "cost" ? ` ${currency}` : " months"} (${prev.source}).` : "";
+    const caveats = warnings.length ? ` Prediction warnings: ${warnings.join(" ")}` : "";
+    const basis = `Model ${what} ${fmtMetric(mean)}${field === "cost" ? ` ${currency}` : " months"} (${note}).${prevText}${caveats}`;
+    update(sim.id, (s) =>
+      applyModelEstimate(s, {
+        scenarioId: scenario.id,
+        field,
+        mean,
+        sd,
+        low: lo,
+        high: hi,
+        basis,
+        note: warnings.length ? `${note} · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}` : note,
+      }),
+    );
     toast.push({
       title: "Linked to scenario",
-      description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's prediction distribution in Monte Carlo.${
+      description: `${scenario.name}: ${field === "cost" ? "cost" : "duration"} now uses the model's ${what} in Monte Carlo.${
         counted ? "" : ` It is shown alongside the score; add a ${field === "cost" ? "cost" : "duration"} criterion in Inputs to make it count.`
       }`,
       tone: "success",
@@ -540,8 +592,8 @@ function LinkToScenarioDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Use prediction in a scenario"
-      description="Sets the scenario's range to the 80% prediction interval. In Monte Carlo it becomes Normal(prediction, σ, truncated at 0), with σ taken from whichever of the 80% and 95% intervals implies more spread, labeled as a model output. The intervals hold on average, not for every case."
+      title={`Use ${what} in a scenario`}
+      description={`Sets the scenario's cost or duration range to the model's 95% interval (or its 80% interval if that is all there is). In Monte Carlo it becomes Normal(${what}, σ, truncated at 0), with σ taken from whichever interval implies more spread, labeled as a model output. ${origin.kind === "forecast" ? "Forecast intervals assume the future resembles the past." : "The intervals hold on average, not for every case."}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -593,12 +645,166 @@ function LinkToScenarioDialog({
             </label>
           )}
           <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
-            Prediction {fmtMetric(mean)} · {wide ? "95%" : "80%"} interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
+            {What} {fmtMetric(mean)} · {wide ? "95%" : "80%"} interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
           </p>
+          {warnings.length > 0 && (
+            <Callout tone="warn" title={`This ${origin.kind === "forecast" ? "forecast" : "prediction"} came with warnings`}>
+              <ul className="grid list-disc gap-1 pl-4">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+              <span className="mt-1 block">They will be kept in the scenario's note.</span>
+            </Callout>
+          )}
+          {model.data_provenance === "synthetic" && (
+            <Callout tone="warn">This model was trained on synthetic data. Its output is useful for exploring the workflow, not as a real-world estimate.</Callout>
+          )}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+const POSITIVE_CLASS = /^(1|true|yes|y|success|successful|pass|passed|positive|win|won)$/i;
+
+/** The class most likely meant as "the outcome": a conventional positive label, else the most probable class. */
+function defaultClass(probabilities: Record<string, number>): string {
+  const classes = Object.keys(probabilities);
+  return classes.find((c) => POSITIVE_CLASS.test(c.trim())) ?? classes.sort((a, b) => probabilities[b] - probabilities[a])[0];
+}
+
+/**
+ * Turn a classifier's probability for one class into a scenario's rating on
+ * one criterion: 10 × p for a good outcome, 10 × (1 − p) for a bad one.
+ */
+function LinkRatingDialog({
+  open,
+  onClose,
+  model,
+  probabilities,
+  warnings,
+}: {
+  open: boolean;
+  onClose: () => void;
+  model: ModelRecord;
+  probabilities: Record<string, number>;
+  warnings: string[];
+}) {
+  const { simulations, update } = useSimulations();
+  const toast = useToast();
+  const verdict = verdictOf(model);
+  const [simId, setSimId] = useState(simulations[0]?.id ?? "");
+  const sim = simulations.find((s) => s.id === simId);
+  const [scenarioId, setScenarioId] = useState("");
+  const [criterionId, setCriterionId] = useState("");
+  const [className, setClassName] = useState(() => defaultClass(probabilities));
+  const [favorable, setFavorable] = useState(true);
+  const [confidence, setConfidence] = useState<Level>(() => defaultModelConfidence(verdict, model.data_provenance));
+  const scenario = sim?.scenarios.find((s) => s.id === scenarioId) ?? sim?.scenarios[0];
+  const criteria = sim ? linkableCriteria(sim) : [];
+  const criterion = criteria.find((c) => c.id === criterionId) ?? criteria[0];
+  const probability = probabilities[className] ?? 0;
+  const rating = probabilityToRating(probability, favorable);
+  const previous = scenario?.ratings.find((r) => r.criterionId === criterion?.id);
+  const spread = confidence === "medium" ? 2 : 3;
+  const modelLabel = `${model.name} v${model.version}, ${verdict === "better" ? "beats its baseline" : verdict === "worse" ? "worse than its baseline" : "not clearly better than its baseline"}, ${model.data_provenance === "synthetic" ? "trained on SYNTHETIC data" : "trained on real data"}`;
+
+  const apply = () => {
+    if (!sim || !scenario || !criterion) return;
+    const link = { scenarioId: scenario.id, criterionId: criterion.id, probability, className, favorable, confidence, modelLabel, warnings };
+    let removedOverride: boolean;
+    try {
+      removedOverride = applyModelRating(sim, link).removedOverride;
+    } catch (e) {
+      toast.push({ title: "Could not use this prediction", description: e instanceof Error ? e.message : undefined, tone: "error" });
+      return;
+    }
+    update(sim.id, (s) => {
+      try {
+        return applyModelRating(s, link).sim;
+      } catch {
+        return s; // the scenario or criterion was removed meanwhile
+      }
+    });
+    toast.push({
+      title: "Rating set from the model",
+      description: `${scenario.name} · ${criterion.name}: ${rating}/10, ${confidence} confidence.${removedOverride ? " Its Monte Carlo override was removed so the new rating is used." : ""}`,
+      tone: "success",
+    });
+    onClose();
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Use as a rating"
+      description="Sets one scenario's rating on one criterion from the predicted probability of a class: 10 × p when that class is a good outcome, 10 × (1 − p) when it is a bad one. So a 70% chance of a good outcome becomes 7/10. The rating is labeled as a model output and can be edited like any other."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!sim || !scenario || !criterion} onClick={apply}>Apply</Button>
+        </>
+      }
+    >
+      {simulations.length === 0 ? (
+        <p className="text-[13px] text-muted">Create a simulation first.</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3">
+          <label className="grid gap-1 text-xs text-muted">
+            Simulation
+            <Select value={simId} onChange={(e) => { setSimId(e.target.value); setScenarioId(""); setCriterionId(""); }}>
+              {simulations.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+            </Select>
+          </label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs text-muted">
+              Scenario
+              <Select value={scenario?.id ?? ""} onChange={(e) => setScenarioId(e.target.value)}>
+                {sim?.scenarios.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </Select>
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              Criterion
+              <Select value={criterion?.id ?? ""} onChange={(e) => setCriterionId(e.target.value)} disabled={criteria.length === 0}>
+                {criteria.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </Select>
+            </label>
+          </div>
+          {sim && criteria.length === 0 && <Callout tone="warn">This simulation has no criteria to rate. Cost and duration criteria are calculated from estimates.</Callout>}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="grid gap-1 text-xs text-muted">
+              Class
+              <Select value={className} onChange={(e) => setClassName(e.target.value)}>
+                {Object.entries(probabilities).sort((a, b) => b[1] - a[1]).map(([c, pr]) => <option key={c} value={c}>{c} ({Math.round(pr * 100)}%)</option>)}
+              </Select>
+            </label>
+            <label className="grid gap-1 text-xs text-muted">
+              For {criterion?.name ?? "this criterion"}, {model.target} = “{className}” is
+              <Select value={favorable ? "good" : "bad"} onChange={(e) => setFavorable(e.target.value === "good")} aria-label="Is this class a good outcome?">
+                <option value="good">a good outcome</option>
+                <option value="bad">a bad outcome</option>
+              </Select>
+            </label>
+          </div>
+          <label className="grid gap-1 text-xs text-muted">
+            Confidence
+            <Select value={confidence} onChange={(e) => setConfidence(e.target.value as Level)}>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+            </Select>
+            <span className="text-[11px] text-subtle">High isn't offered: a classifier's probabilities have no interval and may be miscalibrated.</span>
+          </label>
+          <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
+            P({className}) = {Math.round(probability * 100)}% → rating {rating}/10 · Monte Carlo draws it from {Math.max(0, rating - spread).toFixed(1)} to {Math.min(10, rating + spread).toFixed(1)}
+          </p>
+          {previous?.value != null && scenario && criterion && (
+            <p className="text-xs text-muted">This replaces the current rating of {previous.value}/10 ({previous.source}). The old value is kept in the new rating's rationale.</p>
+          )}
+          {verdict !== "better" && (
+            <Callout tone="warn">This model did not clearly beat its baseline, which predicts from the class frequencies alone. Its probabilities may tell you little more than how common each class is.</Callout>
+          )}
           {warnings.length > 0 && (
             <Callout tone="warn" title="This prediction came with warnings">
               <ul className="grid list-disc gap-1 pl-4">{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-              <span className="mt-1 block">They will be kept in the scenario's note.</span>
+              <span className="mt-1 block">They will be kept in the rating's rationale.</span>
             </Callout>
           )}
           {model.data_provenance === "synthetic" && (

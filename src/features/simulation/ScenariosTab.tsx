@@ -1,6 +1,7 @@
 import { scenariosForDisplay } from "../../engine/scoring";
 import { useState, type ReactNode } from "react";
-import { BadgeCheck, Check, Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { BadgeCheck, Check, LineChart, Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import type { Assumption, Level, ListItem, Milestone, Risk, Scenario } from "../../types/domain";
 import type { WorkspaceProps } from "./types";
 import { Button, IconButton } from "../../components/ui/Button";
@@ -191,6 +192,12 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, ai
           )}
         </Panel>
       </div>
+
+      <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-subtle">
+        <LineChart className="size-3.5" aria-hidden />
+        Have past data? A model trained in Analytics can set this scenario's cost or duration, or a rating.
+        <Link to="/app/analytics?section=models" className="text-accent hover:underline">Open models</Link>
+      </p>
 
       <Panel title="Ratings" description="How this scenario performs on each criterion (0–10, higher is better). Edit all scenarios side by side in the Scoring tab.">
         <ul className="grid grid-cols-1 gap-3">

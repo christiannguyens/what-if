@@ -1,6 +1,7 @@
 import type { Level, Simulation } from "../../types/domain";
 import type { ScoreReport } from "../../engine/scoring";
 import { Select } from "../../components/ui/Form";
+import { ProvenanceBadge } from "../../components/ui/Display";
 import { ScenarioChip } from "../../components/charts/common";
 import { criterionKind, derivedScale, describeScale } from "../../engine/derived";
 import { cn } from "../../lib/cn";
@@ -120,6 +121,7 @@ export function RatingsGrid({ sim, report, mutate, onlyMissing = false }: { sim:
                           <option value="high">High conf.</option>
                         </Select>
                       </div>
+                      {r?.source === "model" && <ProvenanceBadge source="model" className="mt-1" />}
                       {r?.rationale && (
                         <p className="mt-1 line-clamp-2 max-w-[16rem] text-[11px] text-subtle" title={r.rationale}>
                           {r.rationale}

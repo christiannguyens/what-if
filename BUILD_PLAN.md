@@ -48,7 +48,7 @@ Product decisions (from the initial interview):
 | A7 | Models: regression, classification, forecasting; leakage-safe splits; versioning | P1 | A6 | pytest known cases (exact linear fit, separable classes, naive forecast on constant series) | COMPLETE |
 | A8 | Evaluation: MAE/RMSE/R², accuracy/F1, baselines, conformal intervals, evaluation against observed outcomes | P1 | A7 | Synthetic-data disclaimer always present when applicable | COMPLETE |
 | A9 | Predictive Analytics section in the app (service status, datasets, import, train, compare models, predict, evaluate) | P1 | A6–A8 | Graceful offline state when the service isn't running | COMPLETE |
-| A10 | Link models into scenarios: use a model prediction interval as a scenario's cost/duration distribution (provenance `model`) | P2 | A2, A9 | Value carries model name, version and data provenance | COMPLETE |
+| A10 | Link models into scenarios: a regression prediction or forecast period as a scenario's cost/duration distribution; a class probability as a criterion rating (provenance `model`) | P2 | A2, A9 | Value carries model name, version and data provenance | COMPLETE |
 
 ## Phase 3 — Quality
 

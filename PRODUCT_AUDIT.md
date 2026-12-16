@@ -275,6 +275,7 @@ Fixes were made on branch `audit/fixes`, which starts from `deploy/prep`. **Noth
 | `e7c08c2` | UX: tabs, glossary, export and import |
 | `350beb1` | Reliability and hardening |
 | `65fc6c7` | Claude generator tests |
+| “Use classification and forecasts in decisions” (after `e73d8f0`) | A1: model linking |
 
 Items marked `deploy/prep` were fixed by the earlier deployment-preparation branch, which `audit/fixes` includes.
 
@@ -308,7 +309,7 @@ Items marked `deploy/prep` were fixed by the earlier deployment-preparation bran
 
 | ID | Status | What changed |
 |---|---|---|
-| A1 | **Open** | Classification and forecast results still cannot feed a decision. Only a regression prediction can be linked, into cost or duration. |
+| A1 | Fixed | A class probability can set a criterion rating: 10 × p, or 10 × (1 − p) for a bad outcome. Confidence is low or medium, never high. A forecast period can set a cost or duration, with its intervals. Each scenario links to the models page, and each model says how it can be used. (`src/engine/modelLink.ts`) |
 | A2 | Fixed | Duplicate rows stay in one split (group split), and the duplicate count is reported. |
 | A3 | Fixed | Verdicts come from a paired bootstrap interval: better, inconclusive or worse. |
 | A4 | Fixed | The target's unit is recorded at training and must be confirmed when linking. The currency comes from the selected scenario. |

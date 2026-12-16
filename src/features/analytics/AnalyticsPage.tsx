@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Activity, Database, FlaskConical, PlugZap, RefreshCw, Sigma } from "lucide-react";
 import { analytics, analyticsBaseUrl, analyticsIsLocal, type DatasetSummary, type Health, type ModelRecord } from "../../services/analytics/analyticsClient";
 import { Button } from "../../components/ui/Button";
@@ -17,7 +18,12 @@ export default function AnalyticsPage() {
   const [state, setState] = useState<"checking" | "waking" | "online" | "offline" | "unconfigured">(baseUrl ? "checking" : "unconfigured");
   const [datasets, setDatasets] = useState<DatasetSummary[]>([]);
   const [models, setModels] = useState<ModelRecord[]>([]);
-  const [section, setSection] = useState<Section>("datasets");
+  // ?section=models opens a tab directly (linked from a scenario).
+  const [params] = useSearchParams();
+  const [section, setSection] = useState<Section>(() => {
+    const q = params.get("section");
+    return q === "train" || q === "models" ? q : "datasets";
+  });
   const [focusModel, setFocusModel] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {

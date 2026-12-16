@@ -1,7 +1,8 @@
 // End-to-end workflow through the real UI: create a simulation with the
 // offline template engine, edit it, check persistence, run the analyses,
 // duplicate and delete, then import a dataset, train a model, predict, push
-// the prediction into a scenario and evaluate the model.
+// the prediction into a scenario and evaluate the model; then train a
+// classifier and a forecast and use them as a rating and a duration.
 //
 // Usage: node e2e/workflow.mjs [baseUrl]
 // Requires the dev server (npm run dev) and, for the analytics steps, the
@@ -13,6 +14,8 @@ import { fileURLToPath } from "node:url";
 const BASE = process.argv[2] ?? "http://localhost:5173";
 const OUT = fileURLToPath(new URL("./artifacts/", import.meta.url));
 const CSV = fileURLToPath(new URL("../analytics/sample_data/synthetic_relocation_costs.csv", import.meta.url));
+const CLASS_CSV = fileURLToPath(new URL("../analytics/sample_data/synthetic_course_completion.csv", import.meta.url));
+const SERIES_CSV = fileURLToPath(new URL("../analytics/sample_data/synthetic_monthly_savings.csv", import.meta.url));
 mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -245,6 +248,84 @@ await step("linked scenario shows the model-sourced cost", async () => {
   await page.getByText(/trained on SYNTHETIC data/).first().waitFor();
 });
 
+
+async function importSynthetic(file, name) {
+  await page.goto(BASE + "/app/analytics", { waitUntil: "networkidle" });
+  await page.locator('input[type="file"]').setInputFiles(file);
+  await page.getByLabel("Name").fill(name);
+  await page.locator("label", { hasText: "Generated or simulated" }).click();
+  await page.getByLabel("Source").fill("Copy of a bundled synthetic sample, uploaded by the e2e test");
+  await page.getByRole("button", { name: "Import & validate" }).click();
+  await page.getByText(name).first().waitFor();
+}
+
+async function train(datasetName, task, target, timeColumn) {
+  await page.getByRole("button", { name: "Train a model" }).first().click();
+  const ds = page.getByLabel("Dataset");
+  await ds.selectOption(await ds.locator("option", { hasText: datasetName }).getAttribute("value"));
+  await page.getByRole("radio", { name: task, exact: true }).or(page.getByRole("button", { name: task, exact: true })).first().click();
+  await page.getByLabel(/Target/).selectOption(target);
+  if (timeColumn) await page.getByLabel(/Time column/).selectOption(timeColumn);
+  await page.getByRole("button", { name: "Train & evaluate" }).click();
+  await page.getByText(/baseline/i).first().waitFor({ timeout: 60000 });
+}
+
+const storedSims = () => page.evaluate(() => JSON.parse(localStorage.getItem("whatif.simulations.v1") ?? "[]"));
+
+await step("a classifier's probability becomes a labeled rating", async () => {
+  await importSynthetic(CLASS_CSV, `${DATASET} completion`);
+  await train(`${DATASET} completion`, "Classification", "completed");
+  await page.getByText(/Use as a rating/).first().waitFor();
+  await page.getByRole("button", { name: "Predict" }).click();
+  await page.getByRole("button", { name: "Use as a rating" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/synthetic data/i).first().waitFor();
+  // "1" is picked as the outcome; mark it a bad outcome to check the inversion.
+  const preview = dialog.getByText(/P\(1\) = \d+% → rating/);
+  const [, pct, rating] = (await preview.innerText()).match(/P\(1\) = (\d+)% → rating ([\d.]+)/) ?? [];
+  expect(pct != null, "no probability preview");
+  await dialog.getByLabel("Is this class a good outcome?").selectOption("bad");
+  const after = (await preview.innerText()).match(/rating ([\d.]+)/)?.[1];
+  expect(Math.abs(Number(rating) + Number(after) - 10) < 0.11, `ratings ${rating} and ${after} should sum to 10`);
+  const scenario = await dialog.getByLabel("Scenario").locator("option:checked").innerText();
+  const criterion = await dialog.getByLabel("Criterion").locator("option:checked").innerText();
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await page.getByText("Rating set from the model").waitFor();
+  await page.waitForTimeout(900);
+  const sims = await storedSims();
+  const r = sims.flatMap((s) => s.scenarios.filter((sc) => sc.name === scenario).flatMap((sc) => sc.ratings.map((x) => ({ ...x, crit: s.input.criteria.find((c) => c.id === x.criterionId)?.name })))).find((x) => x.source === "model" && x.crit === criterion);
+  expect(r, "no model-sourced rating stored");
+  expect(Math.abs(r.value - Number(after)) < 1e-9 && r.confidence === "low", `stored ${r?.value}/${r?.confidence}, expected ${after}/low`);
+  expect(/10 × \(1 − p\)/.test(r.rationale) && /SYNTHETIC/.test(r.rationale), "rationale lacks the mapping or provenance");
+});
+
+await step("a forecast period becomes a scenario's duration", async () => {
+  await importSynthetic(SERIES_CSV, `${DATASET} savings`);
+  await train(`${DATASET} savings`, "Forecast", "savings_balance", "month");
+  await page.getByLabel("Forecast period").selectOption({ index: 2 });
+  const period = await page.getByLabel("Forecast period").locator("option:checked").innerText();
+  await page.getByRole("button", { name: "Use in a scenario" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(`Use forecast for ${period} in a scenario`).waitFor();
+  await dialog.getByRole("combobox").nth(2).selectOption("time");
+  await dialog.getByLabel("Prediction unit").selectOption("days");
+  const scenario = await dialog.getByRole("combobox").nth(1).locator("option:checked").innerText();
+  await dialog.getByRole("button", { name: "Apply" }).click();
+  await page.getByText("Linked to scenario").waitFor();
+  await page.waitForTimeout(900);
+  const sc = (await storedSims()).flatMap((s) => s.scenarios).find((x) => x.name === scenario && x.time?.source === "model");
+  expect(sc, "no model-sourced duration stored");
+  expect(sc.time.basis.includes(`forecast for ${period}`) && /3 periods ahead/.test(sc.time.basis), `basis: ${sc?.time.basis}`);
+});
+
+await step("a scenario links to the models page", async () => {
+  const sim = (await storedSims())[0];
+  await page.goto(`${BASE}/app/sim/${sim.id}?tab=scenarios`, { waitUntil: "networkidle" });
+  await page.getByRole("link", { name: "Open models" }).click();
+  await page.waitForURL(/\/app\/analytics\?section=models/);
+  await page.getByText(/Use in a decision/).first().waitFor();
+});
+
 await page.screenshot({ path: `${OUT}workflow-final.png`, fullPage: true });
 
 // Remove what this run created in the analytics service.
@@ -252,10 +333,12 @@ await step("clean up test dataset and models", async () => {
   const api = "http://localhost:8000";
   const models = await (await fetch(`${api}/models`)).json();
   const datasets = await (await fetch(`${api}/datasets`)).json();
-  const ds = (datasets.datasets ?? datasets).find((d) => d.name === DATASET);
-  expect(ds, "test dataset not found");
-  for (const m of (models.models ?? models).filter((m) => m.dataset_id === ds.id)) await fetch(`${api}/models/${m.id}`, { method: "DELETE" });
-  expect((await fetch(`${api}/datasets/${ds.id}`, { method: "DELETE" })).ok, "dataset delete failed");
+  const mine = (datasets.datasets ?? datasets).filter((d) => d.name.startsWith(DATASET));
+  expect(mine.length === 3, `expected 3 test datasets, found ${mine.length}`);
+  for (const ds of mine) {
+    for (const m of (models.models ?? models).filter((m) => m.dataset_id === ds.id)) await fetch(`${api}/models/${m.id}`, { method: "DELETE" });
+    expect((await fetch(`${api}/datasets/${ds.id}`, { method: "DELETE" })).ok, `dataset delete failed: ${ds.name}`);
+  }
 });
 await browser.close();
 
