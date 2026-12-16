@@ -10,7 +10,7 @@ import { Callout, Panel } from "../../components/ui/Display";
 import { NumberInput, Select, Slider } from "../../components/ui/Form";
 import { ChartCard, DataTable, Legend, ScenarioChip, scenarioColor } from "../../components/charts/common";
 import { DifferenceHistogram, OutcomeTable, PercentileStrip, ScoreDistributionChart, WinProbabilityBar } from "../../components/charts/MonteCarloCharts";
-import { UncertaintyEditor } from "./UncertaintyEditor";
+import { UncertainVariablesTable, UncertaintyEditor } from "./UncertaintyEditor";
 import { formatMoney, formatMonths } from "../../lib/format";
 
 const TRIAL_OPTIONS = [1000, 5000, 10000, 25000, 50000];
@@ -212,7 +212,7 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
         description="Every rating, weight, cost and duration can carry a probability distribution. Defaults: a rating spreads ±1 (high confidence), ±2 (medium) or ±3 (low) around its value as a triangular distribution, cut at 0 and 10; a missing rating is anywhere from 0 to 10; a cost or duration range is triangular between its low and high ends, peaking in the middle. Cost and duration change the score only through a cost or duration criterion. Edit any of them and the simulation reruns instantly."
       >
         {/* Collapsed by default: the full list is long, and most people only need the summary above. */}
-        <details className="group" open={overrideCount > 0}>
+        <details className="group print:hidden" open={overrideCount > 0}>
           <summary className="flex cursor-pointer list-none items-center gap-2 text-[13px] font-medium text-fg [&::-webkit-details-marker]:hidden">
             <ChevronRight className="size-4 text-muted transition-transform group-open:rotate-90" aria-hidden />
             Show and edit {result.layout.variables.length} variables
@@ -222,6 +222,10 @@ export function MonteCarloTab({ sim, mutate, report, goTo }: WorkspaceProps) {
             <UncertaintyEditor variables={result.layout.variables} scenarioNames={names} onOverride={setOverride} onReset={() => setSettings({ overrides: {} })} />
           </div>
         </details>
+        {/* On paper: every variable, read-only, instead of the collapsed editor. */}
+        <div className="hidden print:block">
+          <UncertainVariablesTable variables={result.layout.variables} scenarioNames={names} />
+        </div>
       </Panel>
 
       <Callout tone="info" title="How to read this">

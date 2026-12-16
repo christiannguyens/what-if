@@ -4,7 +4,7 @@ import { RotateCcw } from "lucide-react";
 import type { Distribution, DistributionKind, DistributionOverride } from "../../types/domain";
 import type { UncertainVariable, VariableKind } from "../../engine/montecarlo/variables";
 import { describeDistribution, mean, quantile } from "../../engine/montecarlo/random";
-import { Badge, ProvenanceBadge } from "../../components/ui/Display";
+import { Badge, ProvenanceBadge, provenanceLabel } from "../../components/ui/Display";
 import { IconButton } from "../../components/ui/Button";
 import { NumberInput, Segmented, Select } from "../../components/ui/Form";
 import { cn } from "../../lib/cn";
@@ -26,6 +26,88 @@ export function convertDistribution(d: Distribution, kind: DistributionKind, bou
     case "normal":
       return { kind, mean: round(m), sd: round(Math.max(0.01, (hi - lo) / 3.29)), min: bounds.min, max: bounds.max };
   }
+}
+
+/** Variables grouped by scenario (weights under "Priorities (shared)"), in list order. */
+function groupVariables(variables: UncertainVariable[], scenarioNames: Record<string, string>): Array<[string, UncertainVariable[]]> {
+  const map = new Map<string, UncertainVariable[]>();
+  for (const v of variables) {
+    const k = v.scenarioId ? scenarioNames[v.scenarioId] ?? "Scenario" : "Priorities (shared)";
+    map.set(k, [...(map.get(k) ?? []), v]);
+  }
+  return [...map.entries()];
+}
+
+const KIND_NAME: Record<VariableKind, string> = { rating: "Rating", weight: "Weight", cost: "Cost", time: "Duration" };
+
+/** "Rating: Growth", "Weight: Risk", or just "Cost" / "Duration". */
+function variableName(v: UncertainVariable): string {
+  if (v.kind === "cost" || v.kind === "time") return KIND_NAME[v.kind];
+  const name = v.kind === "weight" ? v.label.replace("Importance of ", "") : v.shortLabel.split(" · ")[1] ?? v.shortLabel;
+  return `${KIND_NAME[v.kind]}: ${name}`;
+}
+
+/** Distribution in words with grouped digits (costs whole, everything else to one decimal). */
+function printedDistribution(d: Distribution, kind: VariableKind): string {
+  const digits = kind === "cost" ? 0 : 1;
+  const n = (x: number) => x.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  switch (d.kind) {
+    case "fixed":
+      return `Fixed at ${n(d.value)}`;
+    case "uniform":
+      return `Uniform ${n(d.min)} to ${n(d.max)}`;
+    case "triangular":
+      return `Triangular ${n(d.min)} / ${n(d.mode)} / ${n(d.max)}`;
+    case "normal":
+      return `Normal, mean ${n(d.mean)}, SD ${n(d.sd)}${d.min != null || d.max != null ? `, kept within ${d.min != null ? n(d.min) : "−∞"} to ${d.max != null ? n(d.max) : "∞"}` : ""}`;
+  }
+}
+
+/**
+ * Read-only list of every variable and its distribution, for printing: the
+ * editor above is collapsed, shows one group at a time and is made of form
+ * fields, none of which reads well on paper.
+ */
+export function UncertainVariablesTable({ variables, scenarioNames }: { variables: UncertainVariable[]; scenarioNames: Record<string, string> }) {
+  const groups = groupVariables(variables, scenarioNames);
+  return (
+    <div className="grid grid-cols-1 gap-3">
+      <p className="text-xs text-muted">
+        All {variables.length} variables. Triangular values are low / most likely / high. “Custom” marks a distribution you edited; the rest use the defaults described above.
+      </p>
+      {groups.map(([name, vars]) => (
+        <table key={name} className="w-full table-fixed break-inside-avoid text-left text-[12px]">
+          <caption className="eyebrow pb-1 text-left">{name}</caption>
+          <colgroup>
+            <col className="w-[38%]" />
+            <col className="w-[40%]" />
+            <col className="w-[22%]" />
+          </colgroup>
+          <thead>
+            <tr className="border-b border-line text-[10px] uppercase tracking-wider text-subtle">
+              <th className="py-1 pr-3 font-medium">Variable</th>
+              <th className="py-1 pr-3 font-medium">Distribution</th>
+              <th className="py-1 font-medium">Set by</th>
+            </tr>
+          </thead>
+          <tbody>
+            {vars.map((v) => (
+              <tr key={v.key} className="border-b border-line/60 align-top last:border-0">
+                <td className="py-1 pr-3">
+                  {variableName(v)}
+                  {v.note && <span className="block text-[10px] text-subtle">{v.note}</span>}
+                </td>
+                <td className="num py-1 pr-3">
+                  {printedDistribution(v.distribution, v.kind)} <span className="text-subtle">{v.unit}</span>
+                </td>
+                <td className="py-1">{v.overridden ? "Custom" : "Default"} · {provenanceLabel(v.source)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </div>
+  );
 }
 
 function round(x: number) {
@@ -100,14 +182,7 @@ export function UncertaintyEditor({
   const [group, setGroup] = useState<VariableKind | "all">("rating");
   const overriddenCount = variables.filter((v) => v.overridden).length;
   const shown = useMemo(() => variables.filter((v) => group === "all" || v.kind === group), [variables, group]);
-  const groups = useMemo(() => {
-    const map = new Map<string, UncertainVariable[]>();
-    for (const v of shown) {
-      const k = v.scenarioId ? scenarioNames[v.scenarioId] ?? "Scenario" : "Priorities (shared)";
-      map.set(k, [...(map.get(k) ?? []), v]);
-    }
-    return [...map.entries()];
-  }, [shown, scenarioNames]);
+  const groups = useMemo(() => groupVariables(shown, scenarioNames), [shown, scenarioNames]);
 
   return (
     <div className="grid grid-cols-1 gap-4">
