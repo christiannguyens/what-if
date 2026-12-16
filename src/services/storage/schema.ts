@@ -66,6 +66,7 @@ const distribution = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("uniform"), min: num, max: num }),
   z.looseObject({ kind: z.literal("normal"), mean: num, sd: num, min: maybeNum, max: maybeNum }),
   z.looseObject({ kind: z.literal("fixed"), value: num }),
+  z.looseObject({ kind: z.literal("quantiles"), points: z.array(z.looseObject({ p: num, value: num })), min: maybeNum, max: maybeNum }),
 ]);
 
 const analysis = z.looseObject({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildSampleSimulations } from "../data/samples";
-import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableCriteria, probabilityToRating } from "./modelLink";
+import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableCriteria, modelQuantilePoints, probabilityToRating } from "./modelLink";
 import { buildVariables, costKey, ratingKey, timeKey } from "./montecarlo/variables";
 import { scoreSimulation } from "./scoring";
 import { parseStoredSimulation } from "../services/storage/schema";
@@ -91,14 +91,34 @@ describe("applyModelRating", () => {
 });
 
 describe("applyModelEstimate", () => {
-  it("sets the range and an unrounded Normal override for cost or duration", () => {
+  it("sets the range and an unrounded percentile override for cost or duration", () => {
     const sim = sample();
     const id = sim.scenarios[2].id;
-    const next = applyModelEstimate(sim, { scenarioId: id, field: "time", mean: 7.5, sd: 0.001234, low: 5.123, high: -1, basis: "Model forecast for 2027-03 7.5 months (x).", note: "x" });
+    const points = [{ p: 0.1, value: 7.4987 }, { p: 0.5, value: 7.5 }, { p: 0.9, value: 7.5012 }];
+    const next = applyModelEstimate(sim, { scenarioId: id, field: "time", points, low: 5.123, high: -1, basis: "Model forecast for 2027-03 7.5 months (x).", note: "x" });
     const s = next.scenarios[2];
     expect(s.time).toMatchObject({ low: 5.12, high: 0, source: "model", basis: "Model forecast for 2027-03 7.5 months (x)." });
-    expect(next.analysis!.overrides[timeKey(id)]).toEqual({ distribution: { kind: "normal", mean: 7.5, sd: 0.001234, min: 0, max: null }, source: "model", note: "x" });
+    expect(next.analysis!.overrides[timeKey(id)]).toEqual({ distribution: { kind: "quantiles", points, min: 0, max: null }, source: "model", note: "x" });
     expect(next.analysis!.overrides[costKey(id)]).toBeUndefined();
     expect(parseStoredSimulation(JSON.parse(JSON.stringify(next))).status).toBe("ok");
+  });
+});
+
+describe("modelQuantilePoints", () => {
+  it("maps the intervals to P2.5 / P10 / P50 / P90 / P97.5 in the scenario's unit", () => {
+    expect(modelQuantilePoints({ value: 10, lower80: 8, upper80: 13, lower95: 6, upper95: 17 }, 2)).toEqual([
+      { p: 0.025, value: 12 },
+      { p: 0.1, value: 16 },
+      { p: 0.5, value: 20 },
+      { p: 0.9, value: 26 },
+      { p: 0.975, value: 34 },
+    ]);
+  });
+  it("uses only the 80% interval when there is no 95% one, and keeps the order if intervals do not nest", () => {
+    expect(modelQuantilePoints({ value: 5, lower80: 6, upper80: 9, lower95: null, upper95: null })).toEqual([
+      { p: 0.1, value: 6 },
+      { p: 0.5, value: 6 },
+      { p: 0.9, value: 9 },
+    ]);
   });
 });

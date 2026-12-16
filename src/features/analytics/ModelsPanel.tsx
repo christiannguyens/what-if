@@ -11,14 +11,13 @@ import { useToast } from "../../components/ui/Toast";
 import { AXIS, ChartTooltip } from "../../components/charts/common";
 import { ProvenanceTag } from "./DatasetsPanel";
 import { useSimulations } from "../../state/SimulationsProvider";
-import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableCriteria, probabilityToRating } from "../../engine/modelLink";
+import { applyModelEstimate, applyModelRating, defaultModelConfidence, linkableCriteria, modelQuantilePoints, probabilityToRating } from "../../engine/modelLink";
 import type { Level } from "../../types/domain";
 import { relativeTime } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { forecastAxis } from "../../lib/forecastAxis";
+import { percentileLabel } from "../../engine/montecarlo/random";
 
-const NORMAL_Z80 = 1.2815515655446004;
-const NORMAL_Z95 = 1.959963984540054;
 
 function metricRows(m: MetricDict, b: MetricDict | undefined) {
   return Object.keys(METRIC_LABELS)
@@ -564,12 +563,9 @@ function LinkToScenarioDialog({
   const wide = lower95 != null && upper95 != null;
   const lo = Math.max(0, (wide ? lower95 : lower80) * factor);
   const hi = Math.max(0, (wide ? upper95 : upper80) * factor);
-  // σ from whichever interval implies the wider spread: a Normal fitted to the
-  // 80% interval alone understates the tails when errors are heavy-tailed.
-  // Never rounded, so a small σ stays small rather than becoming zero.
-  const sd80 = (upper80 - lower80) / (2 * NORMAL_Z80);
-  const sd95 = lower95 != null && upper95 != null ? (upper95 - lower95) / (2 * NORMAL_Z95) : 0;
-  const sd = Math.max(1e-9, Math.max(sd80, sd95) * factor);
+  // The model's own percentiles go to Monte Carlo, not a Normal fitted to
+  // them, so a skewed or heavy-tailed interval keeps its shape.
+  const points = modelQuantilePoints({ value, lower80, upper80, lower95, upper95 }, factor);
   const unitLabel = field === "time" ? (timeUnit === "months" ? "months" : `${timeUnit} → months`) : currency;
   const what = origin.kind === "forecast" ? `forecast for ${origin.period}` : "prediction";
   const What = what.charAt(0).toUpperCase() + what.slice(1);
@@ -587,8 +583,7 @@ function LinkToScenarioDialog({
       applyModelEstimate(s, {
         scenarioId: scenario.id,
         field,
-        mean,
-        sd,
+        points,
         low: lo,
         high: hi,
         basis,
@@ -610,7 +605,7 @@ function LinkToScenarioDialog({
       open={open}
       onClose={onClose}
       title={`Use ${what} in a scenario`}
-      description={`Sets the scenario's cost or duration range to the model's 95% interval (or its 80% interval if that is all there is). In Monte Carlo it becomes Normal(${what}, σ, truncated at 0), with σ taken from whichever interval implies more spread, labeled as a model output. ${origin.kind === "forecast" ? "Forecast intervals assume the future resembles the past." : "The intervals hold on average, not for every case."}`}
+      description={`Sets the scenario's cost or duration range to the model's 95% interval (or its 80% interval if that is all there is). In Monte Carlo it draws from the model's own percentiles (P10 and P90 from the 80% interval, P2.5 and P97.5 from the 95% one, the ${what} as the median), kept at 0 or above and labeled as a model output. ${origin.kind === "forecast" ? "Forecast intervals assume the future resembles the past." : "The intervals hold on average, not for every case."}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -662,7 +657,8 @@ function LinkToScenarioDialog({
             </label>
           )}
           <p className="num rounded-md bg-surface-2 p-2.5 text-xs text-muted">
-            {What} {fmtMetric(mean)} · {wide ? "95%" : "80%"} interval {fmtMetric(lo)} – {fmtMetric(hi)} · σ ≈ {fmtMetric(sd)} ({unitLabel})
+            {What} {fmtMetric(mean)} · {wide ? "95%" : "80%"} interval {fmtMetric(lo)} – {fmtMetric(hi)} ({unitLabel})
+            <span className="mt-1 block text-subtle">Monte Carlo percentiles: {points.map((q) => `${percentileLabel(q.p)} ${fmtMetric(Math.max(0, q.value))}`).join(" · ")}</span>
           </p>
           {warnings.length > 0 && (
             <Callout tone="warn" title={`This ${origin.kind === "forecast" ? "forecast" : "prediction"} came with warnings`}>

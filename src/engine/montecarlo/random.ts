@@ -132,7 +132,61 @@ export function sample(dist: Distribution, rng: Rng): number {
     }
     case "triangular":
       return triangularInverse(dist.min, dist.mode, dist.max, rng.next());
+    case "quantiles":
+      return knotInverse(quantileKnots(dist), rng.next());
   }
+}
+
+type Knot = [p: number, value: number];
+
+/**
+ * The piecewise-linear inverse CDF of a percentile distribution, as knots from
+ * p = 0 to p = 1. Points are sorted, made non-decreasing and kept within the
+ * bounds; the outer segments' slopes continue into the tails, and where a tail
+ * reaches a bound an extra knot holds it there, so the line stays exact.
+ */
+export function quantileKnots(dist: Extract<Distribution, { kind: "quantiles" }>): Knot[] {
+  const lo = dist.min ?? -Infinity;
+  const hi = dist.max ?? Infinity;
+  const clampV = (v: number) => Math.min(hi, Math.max(lo, v));
+  const pts = dist.points
+    .filter((q) => Number.isFinite(q.p) && Number.isFinite(q.value) && q.p > 0 && q.p < 1)
+    .sort((a, b) => a.p - b.p)
+    .filter((q, i, arr) => i === 0 || q.p > arr[i - 1].p);
+  if (pts.length === 0) {
+    const v = clampV(0);
+    return [[0, v], [1, v]];
+  }
+  const inner: Knot[] = [];
+  let run = -Infinity;
+  for (const q of pts) {
+    run = Math.max(run, clampV(q.value));
+    inner.push([q.p, run]);
+  }
+  const slope = (a: Knot, b: Knot) => (b[1] - a[1]) / (b[0] - a[0]);
+  const s0 = inner.length > 1 ? slope(inner[0], inner[1]) : 0;
+  const s1 = inner.length > 1 ? slope(inner[inner.length - 2], inner[inner.length - 1]) : 0;
+  const [p0, v0] = inner[0];
+  const [pn, vn] = inner[inner.length - 1];
+  const head: Knot[] = [];
+  const start = v0 - s0 * p0;
+  if (start < lo) head.push([0, lo], [p0 - (v0 - lo) / s0, lo]);
+  else head.push([0, start]);
+  const tail: Knot[] = [];
+  const end = vn + s1 * (1 - pn);
+  if (end > hi) tail.push([pn + (hi - vn) / s1, hi], [1, hi]);
+  else tail.push([1, end]);
+  return [...head, ...inner, ...tail];
+}
+
+function knotInverse(knots: Knot[], p: number): number {
+  const u = Math.min(1, Math.max(0, p));
+  for (let i = 1; i < knots.length; i++) {
+    const [pa, va] = knots[i - 1];
+    const [pb, vb] = knots[i];
+    if (u <= pb) return pb > pa ? va + ((vb - va) * (u - pa)) / (pb - pa) : vb;
+  }
+  return knots[knots.length - 1][1];
 }
 
 function truncatedNormalQuantile(dist: Extract<Distribution, { kind: "normal" }>, p: number): number {
@@ -165,6 +219,8 @@ export function quantile(dist: Distribution, p: number): number {
     case "normal":
       if (dist.min == null && dist.max == null) return dist.mean + dist.sd * normalInverse(p);
       return truncatedNormalQuantile(dist, p);
+    case "quantiles":
+      return knotInverse(quantileKnots(dist), p);
   }
 }
 
@@ -183,6 +239,13 @@ export function mean(dist: Distribution): number {
       if (dist.min == null && dist.max == null) return dist.mean;
       const { lo, hi, alpha, beta } = truncation(dist);
       return dist.mean + (dist.sd * (normalPdf(alpha) - normalPdf(beta))) / (hi - lo);
+    }
+    case "quantiles": {
+      // E[X] = ∫₀¹ Q(p) dp, exact for a piecewise-linear Q.
+      const k = quantileKnots(dist);
+      let m = 0;
+      for (let i = 1; i < k.length; i++) m += ((k[i][0] - k[i - 1][0]) * (k[i - 1][1] + k[i][1])) / 2;
+      return m;
     }
   }
 }
@@ -207,6 +270,17 @@ export function variance(dist: Distribution): number {
       const b = Number.isFinite(beta) ? beta * normalPdf(beta) : 0;
       const d = (normalPdf(alpha) - normalPdf(beta)) / z;
       return dist.sd * dist.sd * Math.max(0, 1 + (a - b) / z - d * d);
+    }
+    case "quantiles": {
+      // E[X²] = ∫₀¹ Q(p)² dp; over a linear piece that is Δp·(a² + ab + b²)/3.
+      const k = quantileKnots(dist);
+      let m2 = 0;
+      for (let i = 1; i < k.length; i++) {
+        const [a, b] = [k[i - 1][1], k[i][1]];
+        m2 += ((k[i][0] - k[i - 1][0]) * (a * a + a * b + b * b)) / 3;
+      }
+      const m = mean(dist);
+      return Math.max(0, m2 - m * m);
     }
   }
 }
@@ -264,7 +338,22 @@ export function sanitizeDistribution(dist: Distribution): Distribution {
         min: dist.min == null || !Number.isFinite(dist.min) ? null : dist.min,
         max: dist.max == null || !Number.isFinite(dist.max) ? null : dist.max,
       };
+    case "quantiles": {
+      const min = dist.min == null || !Number.isFinite(dist.min) ? null : dist.min;
+      const max = dist.max == null || !Number.isFinite(dist.max) ? null : dist.max;
+      const points = (Array.isArray(dist.points) ? dist.points : [])
+        .filter((q) => q && Number.isFinite(q.p) && Number.isFinite(q.value) && q.p > 0 && q.p < 1)
+        .map((q) => ({ p: q.p, value: q.value }))
+        .sort((a, b) => a.p - b.p);
+      if (points.length === 0) return { kind: "fixed", value: 0 };
+      return { kind: "quantiles", points, min: min != null && max != null && min > max ? max : min, max };
+    }
   }
+}
+
+/** "P10" for 0.1, "P2.5" for 0.025. */
+export function percentileLabel(p: number): string {
+  return `P${Number((p * 100).toFixed(1))}`;
 }
 
 export function describeDistribution(dist: Distribution, digits = 1): string {
@@ -278,5 +367,11 @@ export function describeDistribution(dist: Distribution, digits = 1): string {
       return `Triangular ${n(dist.min)} / ${n(dist.mode)} / ${n(dist.max)}`;
     case "normal":
       return `Normal μ ${n(dist.mean)}, σ ${n(dist.sd)}${dist.min != null || dist.max != null ? ` (truncated to ${dist.min != null ? n(dist.min) : "−∞"}–${dist.max != null ? n(dist.max) : "∞"})` : ""}`;
+    case "quantiles":
+    {
+      const [a, b] = [dist.points[0], dist.points[dist.points.length - 1]];
+      if (!a) return "Percentiles (none given)";
+      return a === b ? `Percentiles ${percentileLabel(a.p)} ${n(a.value)}` : `Percentiles ${percentileLabel(a.p)}–${percentileLabel(b.p)} ${n(a.value)}–${n(b.value)}`;
+    }
   }
 }

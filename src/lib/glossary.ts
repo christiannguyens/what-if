@@ -35,6 +35,11 @@ export const GLOSSARY = {
     term: "Normal distribution",
     short: "A bell curve around a mean; the standard deviation sets its width. Here it is cut off at the variable's limits when it has them.",
   },
+  percentiles: {
+    term: "Percentile distribution",
+    short: "A few given percentiles (P10 means 10% of draws fall below it) joined by straight lines. Used for a model's prediction intervals, so their uneven spread is kept.",
+    more: "Beyond the outermost percentiles, the outer slope continues to the variable's limits.",
+  },
   rho: {
     term: "Spearman ρ (rank correlation)",
     short: "From −1 to 1: how consistently an input and the result rise (or fall) together across trials. 0 means no consistent link.",

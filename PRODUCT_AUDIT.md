@@ -317,7 +317,7 @@ Items marked `deploy/prep` were fixed by the earlier deployment-preparation bran
 | A6 | Fixed | Training rows are excluded from evaluation by row fingerprint. |
 | A7 | Fixed | Known categories are stored. Matching is case-insensitive, and unseen values are warned about. |
 | A8 | Fixed | Evaluation flags features more than 20% imputed, out-of-range inputs, and a target on a different scale. |
-| A9 | Partly | The UI says "on average", and σ comes from the wider of the 80% and 95% intervals. The empirical quantiles are not yet passed to Monte Carlo. |
+| A9 | Fixed | The UI says "on average". Monte Carlo draws from the model's own percentiles (P2.5, P10, P50, P90 and P97.5, joined by straight lines and kept at 0 or above), not a fitted Normal. Intervals that hold for each case (A9's first half) remain out of scope: they would need conditional conformal methods. |
 | A10 | Fixed | The classification verdict uses log loss. |
 | A11 | Fixed | ETS and ARIMA try the period implied by the data's frequency. |
 | A12 | Partly | Forecast intervals are widened, never narrowed, to cover the validation errors. This uses one validation window, not rolling origins. |

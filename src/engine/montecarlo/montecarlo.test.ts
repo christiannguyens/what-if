@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Distribution, DistributionOverride, Simulation } from "../../types/domain";
-import { Rng, mean, normalInverse, quantile, sample, streamSeed, variance } from "./random";
+import { Rng, mean, normalInverse, quantile, quantileKnots, sample, sanitizeDistribution, streamSeed, variance } from "./random";
 import { runMonteCarlo, computeStats } from "./monteCarlo";
 import { analyzeSensitivity, spearman } from "./sensitivity";
 import { buildVariables, costKey, ratingKey, weightKey } from "./variables";
@@ -28,6 +28,8 @@ describe("random number generation", () => {
     ["uniform", { kind: "uniform", min: 2, max: 8 }],
     ["triangular", { kind: "triangular", min: 0, mode: 2, max: 10 }],
     ["normal", { kind: "normal", mean: 3, sd: 2, min: null, max: null }],
+    ["percentiles", { kind: "quantiles", points: [{ p: 0.025, value: 2 }, { p: 0.1, value: 4 }, { p: 0.5, value: 5 }, { p: 0.9, value: 9 }, { p: 0.975, value: 15 }], min: 0, max: null }],
+    ["percentiles clipped at 0", { kind: "quantiles", points: [{ p: 0.1, value: 1 }, { p: 0.5, value: 3 }, { p: 0.9, value: 8 }], min: 0, max: null }],
   ])("matches analytic mean and variance for %s", (_, dist) => {
     const s = computeStats(draws(dist, 200_000));
     expect(s.mean).toBeCloseTo(mean(dist), 1);
@@ -41,6 +43,38 @@ describe("random number generation", () => {
     // Triangular(0, 0, 1): F(x) = 1 − (1 − x)², so the median is 1 − √0.5.
     expect(quantile({ kind: "triangular", min: 0, mode: 0, max: 1 }, 0.5)).toBeCloseTo(1 - Math.sqrt(0.5), 10);
     expect(quantile({ kind: "uniform", min: 10, max: 20 }, 0.25)).toBe(12.5);
+  });
+
+  it("reproduces given percentiles exactly and keeps their skew", () => {
+    const dist: Distribution = { kind: "quantiles", points: [{ p: 0.025, value: 2 }, { p: 0.1, value: 4 }, { p: 0.5, value: 5 }, { p: 0.9, value: 9 }, { p: 0.975, value: 15 }], min: 0, max: null };
+    for (const q of dist.points) expect(quantile(dist, q.p)).toBeCloseTo(q.value, 12);
+    expect(quantile(dist, 0.3)).toBeCloseTo(4.5, 12);
+    const x = Array.from(draws(dist, 100_000)).sort((a, b) => a - b);
+    const at = (p: number) => x[Math.floor(p * x.length)];
+    expect(at(0.1)).toBeCloseTo(4, 1);
+    expect(at(0.9)).toBeCloseTo(9, 1);
+    // Right-skewed: the upper tail reaches further from the median than the lower one.
+    expect(at(0.975) - at(0.5)).toBeGreaterThan(2 * (at(0.5) - at(0.025)));
+  });
+
+  it("continues the outer slopes into the tails and holds a tail at its bound", () => {
+    // P10 (1) is below the minimum, so it is raised to 2; the lower tail then stops at 2. The upper slope, 2.5 per unit p, carries P90 = 4 to 4.25 at p = 1.
+    const k = quantileKnots({ kind: "quantiles", points: [{ p: 0.1, value: 1 }, { p: 0.5, value: 3 }, { p: 0.9, value: 4 }], min: 2, max: null });
+    expect(k[0]).toEqual([0, 2]);
+    expect(k[k.length - 1][0]).toBe(1);
+    expect(k[k.length - 1][1]).toBeCloseTo(4.25, 12);
+    expect(quantile({ kind: "quantiles", points: [{ p: 0.1, value: 1 }, { p: 0.5, value: 3 }, { p: 0.9, value: 5 }], min: null, max: null }, 0)).toBeCloseTo(0.5, 12);
+    const s = computeStats(draws({ kind: "quantiles", points: [{ p: 0.1, value: 0.5 }, { p: 0.5, value: 3 }, { p: 0.9, value: 4 }], min: 0, max: 4.1 }, 20_000));
+    expect(s.min).toBeGreaterThanOrEqual(0);
+    expect(s.max).toBeLessThanOrEqual(4.1);
+  });
+
+  it("repairs percentile lists that are unsorted, out of order or empty", () => {
+    const d: Distribution = { kind: "quantiles", points: [{ p: 0.9, value: 3 }, { p: 0.1, value: 5 }, { p: 1.5, value: 99 }, { p: 0.5, value: Number.NaN }], min: null, max: null };
+    expect(quantile(d, 0.5)).toBe(5);
+    expect(Number.isFinite(mean(d))).toBe(true);
+    expect(sanitizeDistribution(d)).toEqual({ kind: "quantiles", points: [{ p: 0.1, value: 5 }, { p: 0.9, value: 3 }], min: null, max: null });
+    expect(sanitizeDistribution({ kind: "quantiles", points: [], min: 0, max: null })).toEqual({ kind: "fixed", value: 0 });
   });
 
   it("respects bounds on normal distributions", () => {

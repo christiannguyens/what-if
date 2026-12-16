@@ -40,6 +40,11 @@ export function clampDistribution(d: Distribution, bounds: { min: number | null;
       const max = bounds.max == null ? d.max : d.max == null ? bounds.max : c(d.max);
       return { ...d, mean: d.mean, min, max };
     }
+    case "quantiles": {
+      const min = bounds.min == null ? d.min : d.min == null ? bounds.min : c(d.min);
+      const max = bounds.max == null ? d.max : d.max == null ? bounds.max : c(d.max);
+      return { ...d, points: d.points.map((q) => ({ ...q, value: c(q.value) })), min, max };
+    }
   }
 }
 import { scenarioLetter } from "../defaults";

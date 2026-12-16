@@ -167,7 +167,7 @@ score = Σ share_c × rating_c × 10        (0–100)
 - **Prediction intervals.** 80% and 95% intervals use split-conformal residuals.
 - **Versioning.** Each training run of the same name creates a new version.
 - **Linking to decisions.** Every value a model sets is labeled with the model's name, version, verdict and data provenance. Each scenario's page links to the models page.
-  - A **regression prediction**, or **one period of a forecast**, can set a scenario's cost or duration. The range shows the model's 95% interval (or its 80% interval). In Monte Carlo the value becomes Normal(value, σ), truncated at 0, with σ taken from whichever interval implies more spread. The unit must match or be confirmed.
+  - A **regression prediction**, or **one period of a forecast**, can set a scenario's cost or duration. The range shows the model's 95% interval (or its 80% interval). In Monte Carlo it draws from the model's own percentiles: P10 and P90 from the 80% interval, P2.5 and P97.5 from the 95% interval, and the point value as the median. The points are joined by straight lines and kept at 0 or above, so a skewed or heavy-tailed interval keeps its shape instead of being replaced by a fitted Normal. The unit must match or be confirmed.
   - A **classification** can set one scenario's rating on one criterion, from the probability of a class you choose: 10 × p when that class is a good outcome, 10 × (1 − p) when it is a bad one. Confidence is low, or medium if the model beat its baseline on real data. It is never high, because the probabilities have no interval and may be miscalibrated. Cost and duration criteria can't be set this way, because they are calculated from the estimates.
 
 ## Data integrity

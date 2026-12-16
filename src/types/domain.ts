@@ -175,7 +175,19 @@ export type Distribution =
   | { kind: "triangular"; min: number; mode: number; max: number }
   | { kind: "uniform"; min: number; max: number }
   | { kind: "normal"; mean: number; sd: number; min: number | null; max: number | null }
-  | { kind: "fixed"; value: number };
+  | { kind: "fixed"; value: number }
+  /**
+   * Given percentiles (e.g. a model's P2.5 / P10 / P50 / P90 / P97.5), joined
+   * by straight lines. Beyond the outermost points the outer segment's slope
+   * continues to p = 0 and p = 1, kept within min and max.
+   */
+  | { kind: "quantiles"; points: QuantilePoint[]; min: number | null; max: number | null };
+
+export interface QuantilePoint {
+  /** Cumulative probability, strictly between 0 and 1. */
+  p: number;
+  value: number;
+}
 
 export type DistributionKind = Distribution["kind"];
 

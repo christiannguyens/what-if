@@ -3,13 +3,13 @@ import { Term } from "../../components/ui/Term";
 import { RotateCcw } from "lucide-react";
 import type { Distribution, DistributionKind, DistributionOverride } from "../../types/domain";
 import type { UncertainVariable, VariableKind } from "../../engine/montecarlo/variables";
-import { describeDistribution, mean, quantile } from "../../engine/montecarlo/random";
+import { describeDistribution, mean, percentileLabel, quantile } from "../../engine/montecarlo/random";
 import { Badge, ProvenanceBadge, provenanceLabel } from "../../components/ui/Display";
 import { IconButton } from "../../components/ui/Button";
 import { NumberInput, Segmented, Select } from "../../components/ui/Form";
 import { cn } from "../../lib/cn";
 
-const KIND_LABEL: Record<DistributionKind, string> = { triangular: "Triangular", normal: "Normal", uniform: "Uniform", fixed: "Fixed" };
+const KIND_LABEL: Record<DistributionKind, string> = { triangular: "Triangular", normal: "Normal", uniform: "Uniform", fixed: "Fixed", quantiles: "Percentiles" };
 
 /** Convert a distribution to another kind while preserving its center and rough spread. */
 export function convertDistribution(d: Distribution, kind: DistributionKind, bounds: UncertainVariable["bounds"]): Distribution {
@@ -25,6 +25,8 @@ export function convertDistribution(d: Distribution, kind: DistributionKind, bou
       return { kind, min: round(lo), mode: round(m), max: round(hi) };
     case "normal":
       return { kind, mean: round(m), sd: round(Math.max(0.01, (hi - lo) / 3.29)), min: bounds.min, max: bounds.max };
+    case "quantiles":
+      return { kind, points: [0.1, 0.5, 0.9].map((p) => ({ p, value: round(quantile(d, p)) })), min: bounds.min, max: bounds.max };
   }
 }
 
@@ -60,6 +62,8 @@ function printedDistribution(d: Distribution, kind: VariableKind): string {
       return `Triangular ${n(d.min)} / ${n(d.mode)} / ${n(d.max)}`;
     case "normal":
       return `Normal, mean ${n(d.mean)}, SD ${n(d.sd)}${d.min != null || d.max != null ? `, kept within ${d.min != null ? n(d.min) : "−∞"} to ${d.max != null ? n(d.max) : "∞"}` : ""}`;
+    case "quantiles":
+      return `Percentiles ${d.points.map((q) => `${percentileLabel(q.p)} ${n(q.value)}`).join(", ")}`;
   }
 }
 
@@ -163,6 +167,10 @@ function DistributionFields({
           {num("Std dev", d.sd, (v) => onChange({ ...d, sd: Math.max(0, v) }), true)}
         </>
       )}
+      {d.kind === "quantiles" &&
+        d.points.map((q, i) => (
+          <span key={q.p}>{num(percentileLabel(q.p), q.value, (v) => onChange({ ...d, points: d.points.map((x, j) => (j === i ? { ...x, value: v } : x)) }))}</span>
+        ))}
       <span className="pb-1.5 text-[11px] text-subtle">{unit}</span>
     </div>
   );
@@ -201,7 +209,7 @@ export function UncertaintyEditor({
           ]}
         />
         <p className="text-xs text-muted">
-          Shapes: <Term id="triangular">triangular</Term>, <Term id="uniform">uniform</Term>, <Term id="normal">normal</Term> or a fixed value.
+          Shapes: <Term id="triangular">triangular</Term>, <Term id="uniform">uniform</Term>, <Term id="normal">normal</Term>, <Term id="percentiles">percentiles</Term> or a fixed value.
         </p>
         {overriddenCount > 0 && (
           <button type="button" onClick={onReset} className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-fg">

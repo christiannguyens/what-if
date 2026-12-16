@@ -242,10 +242,14 @@ await step("linked scenario shows the model-sourced cost", async () => {
   const linked = sims.find((s) => s.scenarios.some((sc) => sc.cost?.source === "model"));
   expect(linked, "no scenario has a model-sourced cost");
   const override = Object.values(linked.analysis?.overrides ?? {}).find((o) => o.source === "model");
-  expect(override?.distribution?.kind === "normal", "Monte Carlo override missing or not Normal");
+  const pts = override?.distribution?.points ?? [];
+  expect(override?.distribution?.kind === "quantiles", "Monte Carlo override missing or not the model's percentiles");
+  expect(pts.length >= 3 && pts.every((q, i) => i === 0 || (q.p > pts[i - 1].p && q.value >= pts[i - 1].value)), "model percentiles are not ordered");
   await page.goto(`${BASE}/app/sim/${linked.id}?tab=simulate`, { waitUntil: "networkidle" });
   await page.getByRole("radio", { name: "Cost" }).or(page.getByRole("button", { name: "Cost", exact: true })).first().click();
   await page.getByText(/trained on SYNTHETIC data/).first().waitFor();
+  // The editor shows the percentile fields for the linked cost.
+  await page.getByRole("spinbutton", { name: "P10" }).first().waitFor();
 });
 
 
