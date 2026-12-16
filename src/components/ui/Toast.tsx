@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn } from "../../lib/cn";
+import { InlineCode } from "./Display";
 
 type Tone = "info" | "success" | "warn" | "error";
 interface ToastAction {
@@ -55,7 +56,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <Icon className={cn("mt-0.5 size-4 shrink-0", color)} aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium">{t.title}</p>
-                {t.description && <p className="mt-0.5 text-xs leading-relaxed text-muted">{t.description}</p>}
+                {t.description && <p className="mt-0.5 text-xs leading-relaxed text-muted"><InlineCode text={t.description} /></p>}
                 {t.action && (
                   <button
                     type="button"

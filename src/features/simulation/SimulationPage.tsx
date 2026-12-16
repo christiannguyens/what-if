@@ -9,7 +9,7 @@ import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
 import { scoreSimulation } from "../../engine/scoring";
 import { generateAllScenarios, regenerateScenario } from "../../services/ai/scenarioService";
 import { Button } from "../../components/ui/Button";
-import { Badge, Callout, EmptyState, Skeleton } from "../../components/ui/Display";
+import { Badge, Callout, EmptyState, InlineCode, Skeleton } from "../../components/ui/Display";
 import { ConfirmDialog, Dialog, Menu } from "../../components/ui/Overlay";
 import { restoreSnapshot, takeSnapshot } from "../../engine/history";
 import { uid } from "../../lib/id";
@@ -246,14 +246,14 @@ export default function SimulationPage() {
         >
           <ul className="list-disc pl-4">
             {warnings.slice(0, 4).map((w, i) => (
-              <li key={i}>{w}</li>
+              <li key={i}><InlineCode text={w} /></li>
             ))}
           </ul>
         </Callout>
       )}
 
       <div className="sticky top-12 z-20 -mx-4 mt-5 border-b border-line bg-bg/95 px-4 backdrop-blur sm:-mx-6 sm:px-6 lg:top-0 lg:-mx-8 lg:px-8">
-        <div role="tablist" aria-label="Simulation sections" className="-mb-px flex gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Simulation sections" className="-mb-px flex gap-0 overflow-x-auto sm:gap-1">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -262,12 +262,12 @@ export default function SimulationPage() {
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={cn(
-                "relative h-10 shrink-0 px-3 text-[13px] font-medium transition-colors",
+                "relative h-10 shrink-0 px-[7px] text-[13px] font-medium transition-colors sm:px-3",
                 tab === t.key ? "text-fg" : "text-muted hover:text-fg",
               )}
             >
               {t.label}
-              {tab === t.key && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />}
+              {tab === t.key && <span className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-accent sm:inset-x-2" />}
             </button>
           ))}
         </div>

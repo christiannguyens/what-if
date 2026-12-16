@@ -208,3 +208,20 @@ export function Stat({ label, value, sub, className }: { label: ReactNode; value
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="rounded border border-line-strong bg-surface-2 px-1 font-mono text-[10px] text-muted">{children}</kbd>;
 }
+
+/** Show `backticked` spans of a server message as code instead of raw backticks. */
+export function InlineCode({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/`([^`]+)`/).map((part, i) =>
+        i % 2 ? (
+          <code key={i} className="rounded bg-surface-2 px-1 py-px font-mono text-[0.92em] text-fg">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}

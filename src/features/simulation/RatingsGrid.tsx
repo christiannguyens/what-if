@@ -113,7 +113,7 @@ export function RatingsGrid({ sim, report, mutate, onlyMissing = false }: { sim:
                           aria-label={`${s.name} confidence for ${c.name}`}
                           value={r?.confidence ?? "medium"}
                           onChange={(e) => setRatingIn(mutate, s.id, c.id, { confidence: e.target.value as Level })}
-                          className="h-7 w-[108px] text-xs"
+                          className="h-7 w-[132px] text-xs sm:w-[108px]"
                           disabled={missing}
                         >
                           <option value="low">Low conf.</option>

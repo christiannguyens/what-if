@@ -220,10 +220,11 @@ export function TornadoChart({ entries, base, max = 10 }: { entries: TornadoEntr
         <span />
         <div className="num flex justify-between">
           <span>{(base - extent).toFixed(1)}</span>
-          <span title="Outcome with every input at its median (not the median outcome)">all inputs at median: {base.toFixed(1)}</span>
+          <span title="Outcome with every input at its median (not the median outcome)"><span className="hidden sm:inline">all inputs at median: </span>{base.toFixed(1)}</span>
           <span>{(base + extent).toFixed(1)}</span>
         </div>
         <span />
+        <span className="col-start-2 justify-self-center whitespace-nowrap sm:hidden">Centre line: all inputs at median</span>
       </div>
     </div>
   );

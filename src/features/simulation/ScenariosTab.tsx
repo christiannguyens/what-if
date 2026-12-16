@@ -1,5 +1,5 @@
 import { scenariosForDisplay } from "../../engine/scoring";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { BadgeCheck, Check, LineChart, Pencil, Plus, RefreshCw, Trash2, Undo2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { Assumption, Level, ListItem, Milestone, Risk, Scenario } from "../../types/domain";
@@ -193,10 +193,12 @@ function ScenarioDetail({ scenario, mutate, regenerateOne, busy, aiAvailable, ai
         </Panel>
       </div>
 
-      <p className="-mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-subtle">
-        <LineChart className="size-3.5" aria-hidden />
-        Have past data? A model trained in Analytics can set this scenario's cost or duration, or a rating.
-        <Link to="/app/analytics?section=models" className="text-accent hover:underline">Open models</Link>
+      <p className="-mt-1 flex items-start gap-1.5 text-xs text-subtle">
+        <LineChart className="mt-px size-3.5 shrink-0" aria-hidden />
+        <span>
+          Have past data? A model trained in Analytics can set this scenario's cost or duration, or a rating.{" "}
+          <Link to="/app/analytics?section=models" className="text-accent hover:underline">Open models</Link>
+        </span>
       </p>
 
       <Panel title="Ratings" description="How this scenario performs on each criterion (0–10, higher is better). Edit all scenarios side by side in the Scoring tab.">
@@ -328,18 +330,18 @@ function AssumptionsPanel({
       <ul className="grid grid-cols-1 gap-2">
         {items.map((a) => (
           <li key={a.id} className="grid grid-cols-1 gap-2 rounded-md border border-line bg-surface-2/40 p-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-            <input
+            <GrowingLine
               aria-label="Assumption"
               value={a.text}
-              onChange={(e) => set(a.id, { text: e.target.value, source: a.source === "verified" ? "verified" : "user" })}
-              className="w-full rounded bg-transparent px-1.5 py-1 text-[13px] text-fg hover:bg-surface-2 focus:bg-surface-2 focus:outline-none focus:ring-1 focus:ring-accent/40"
+              onChange={(e) => set(a.id, { text: e.target.value.replace(/\s*\n\s*/g, " "), source: a.source === "verified" ? "verified" : "user" })}
+              className="block w-full resize-none overflow-hidden rounded bg-transparent px-1.5 py-1 text-[13px] leading-snug text-fg hover:bg-surface-2 focus:bg-surface-2 focus:outline-none focus:ring-1 focus:ring-accent/40"
             />
             <div className="flex flex-wrap items-center gap-1.5">
               <ProvenanceBadge source={a.source} />
               {a.source === "verified" && a.verificationNote && (
                 <span className="max-w-48 truncate text-[11px] text-subtle" title={a.verificationNote}>{a.verificationNote}</span>
               )}
-              <Select aria-label="Confidence" value={a.confidence} onChange={(e) => set(a.id, { confidence: e.target.value as Level })} className="h-6 w-[124px] text-xs">
+              <Select aria-label="Confidence" value={a.confidence} onChange={(e) => set(a.id, { confidence: e.target.value as Level })} className="h-8 w-[152px] text-xs sm:h-6 sm:w-[124px]">
                 <option value="low">Low conf.</option>
                 <option value="medium">Medium conf.</option>
                 <option value="high">High conf.</option>
@@ -510,5 +512,41 @@ function Row({ label, value }: { label: ReactNode; value: ReactNode }) {
       <span className="text-fg">{label}</span>
       <span className="num text-xs text-muted">{value}</span>
     </div>
+  );
+}
+
+/**
+ * A one-line text field that wraps instead of scrolling sideways, so a long
+ * assumption stays readable on a phone. Enter does not add a line break.
+ */
+function GrowingLine(props: TextareaHTMLAttributes<HTMLTextAreaElement> & { value: string }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [props.value]);
+  return (
+    <textarea
+      {...props}
+      ref={ref}
+      rows={1}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.preventDefault();
+        props.onKeyDown?.(e);
+      }}
+    />
   );
 }

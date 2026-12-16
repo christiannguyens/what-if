@@ -9,7 +9,7 @@ import { useSimulations } from "../../state/SimulationsProvider";
 import { aiLabelOf, useAiStatus } from "../../state/useAiStatus";
 import { useToast } from "../../components/ui/Toast";
 import { Button } from "../../components/ui/Button";
-import { Badge, Callout, Panel } from "../../components/ui/Display";
+import { Badge, Callout, InlineCode, Panel } from "../../components/ui/Display";
 import { ConstraintsSection, DecisionSection, OptionsSection, PrioritiesSection, validateInput, type InputErrors } from "../shared/InputEditors";
 import { uid, nowIso } from "../../lib/id";
 import { formatMoney } from "../../lib/format";
@@ -217,7 +217,7 @@ export default function NewSimulationPage() {
                 >
                   {i < index ? <Check className="size-3" /> : i + 1}
                 </span>
-                {s.label}
+                <span className={cn(s.key !== step && "sr-only sm:not-sr-only")}>{s.label}</span>
               </button>
             </li>
           ))}
@@ -416,7 +416,7 @@ function EngineOption({
         <span className="text-[13px] font-medium">{title}</span>
         <span className="ml-auto">{badge}</span>
       </div>
-      <p className="mt-1.5 text-xs leading-relaxed text-muted">{body}</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-muted"><InlineCode text={body} /></p>
     </button>
   );
 }
