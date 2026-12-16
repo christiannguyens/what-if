@@ -1,0 +1,15 @@
+# Only the web app, its build inputs and the API function are uploaded.
+# Patterns are anchored with "/" so src/features/analytics etc. are kept.
+/analytics
+/e2e
+/.claude
+/.github
+/dist
+node_modules
+.env
+.env.*
+!.env.example
+*.local
+/render.yaml
+/test-results
+/playwright-report
