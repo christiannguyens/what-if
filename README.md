@@ -21,6 +21,8 @@ That's all you need. With no configuration, the app:
 
 Everything below is optional. To put the app online (Vercel, Render, Gemini, Add to Home Screen), see **[DEPLOYMENT.md](DEPLOYMENT.md)**.
 
+**Live:** <https://what-if-sim-beryl.vercel.app>, with Gemini scenario generation. Pushes to `audit/fixes` deploy it automatically. Model training is not hosted there, and simulations are saved in each visitor's browser.
+
 ## Optional features
 
 ### AI scenario generation (Gemini or Claude)
@@ -218,7 +220,7 @@ e2e/                Playwright smoke, workflow and failure tests
 
 ## Known limitations
 
-- **Untested against live services.** Live Claude and Gemini generation, the Vercel and Render deployments, the Edge Function, and Supabase sign-in and sync were implemented but never exercised against real services during development. See BUILD_PLAN.md and DEPLOYMENT.md.
+- **Partly tested against live services.** The Vercel deployment and Gemini generation are live and were checked end to end on 2026-12-15 (see DEPLOYMENT.md). Live Claude generation, the Render analytics deployment, the Edge Function, and Supabase sign-in and sync were implemented but have not been exercised against real services.
 - **Scores are only as good as their inputs.** They reflect the ratings and priorities shown, nothing more. Monte Carlo percentages describe the uncertainty you specified, not real-world odds.
 - **Sensitivity is a screening tool.** Rank correlation captures monotonic effects of independently drawn inputs. It is not a causal estimate.
 - **Simple modeling.** The analytics service uses a small hyperparameter grid without cross-validation. Forecasting is univariate. Conformal intervals have a fixed width. Classification probabilities are not calibrated.

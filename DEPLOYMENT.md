@@ -9,7 +9,7 @@ This guide puts WHAT IF? on the public internet so you can share it with friends
 | Predictive analytics (FastAPI) | **Render** (free web service) | Optional | Dataset import and model training. Everything else works without it. |
 | Accounts and cloud sync | Supabase | Not now | Can be added later (see [Adding Supabase later](#adding-supabase-later)). |
 
-**Current deployment (2026-12-15):** the web app and the AI function are live on Vercel as project `what-if-sim`, at <https://what-if-sim-beryl.vercel.app>. It was deployed from the `audit/fixes` branch with the Vercel CLI (`npx vercel deploy --prod`), not from GitHub, because the repository has no remote. `.vercelignore` keeps `analytics/`, `e2e/` and local files out of the upload. The analytics service (Render) and Supabase are **not** deployed, so model training shows "not set up" and simulations are saved in each visitor's browser. See [What has and hasn't been verified](#what-has-and-hasnt-been-verified).
+**Current deployment (2026-12-15):** the web app and the AI function are live on Vercel as project `what-if-sim`, at <https://what-if-sim-beryl.vercel.app>. The project is connected to the GitHub repository `christiannguyens/what-if` with `audit/fixes` as its production branch, so every push to that branch deploys production. `GEMINI_API_KEY` is set for Production only, so preview deployments of other branches use the template engine. `.vercelignore` keeps `analytics/`, `e2e/` and local files out of the upload. The analytics service (Render) and Supabase are **not** deployed, so model training shows "not set up" and simulations are saved in each visitor's browser. See [What has and hasn't been verified](#what-has-and-hasnt-been-verified).
 
 ---
 
